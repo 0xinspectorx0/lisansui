@@ -24,11 +24,24 @@ export interface TopicLike {
   name?: string;
 }
 
+/**
+ * Konu kimliğiyle adlandır: aynı yedek soru birden fazla konuya yazılsa bile
+ * uygulama genelinde soru kimlikleri çakışmaz.
+ *
+ * ÖNEMLİ: önek EŞGÜÇLÜ (idempotent) olmalı. Bulutta okunan kimlik zaten
+ * `konu::…` biçimindedir; her yazmada yeniden önek eklenirse (`konu::konu::…`)
+ * konudaki bir soru her düzenlendiğinde TÜM soruların kimliği değişir ve
+ * favoriler, hata defteri ve hatalı soru bildirimleri soruyu bulamaz.
+ */
+export function storedQuestionId(topicDocId: string, index: number, id: unknown): string {
+  const raw = id === undefined || id === null || id === '' ? String(index) : String(id);
+  const prefix = `${topicDocId}::`;
+  return raw.startsWith(prefix) ? raw : `${prefix}${raw}`;
+}
+
 export function questionFields(topicDocId: string, index: number, q: QuestionLike): FbValue {
   return fbMap({
-    // Konu kimliğiyle adlandır: aynı yedek soru birden fazla konuya yazılsa bile
-    // uygulama genelinde soru kimlikleri çakışmaz.
-    id: str(`${topicDocId}::${q.id || index}`),
+    id: str(storedQuestionId(topicDocId, index, q.id)),
     question: str(q.question),
     options: arr((q.options || []).map(o => str(o))),
     answer: int(q.answer ?? 0),
