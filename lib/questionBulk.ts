@@ -138,7 +138,7 @@ function buildQuestion(
 }
 
 function parseJsonObject(obj: any, block: number, issues: BulkIssue[]): BulkQuestion | null {
-  const q = joinParas(
+  const q = joinQuestion(
     String(obj?.question ?? obj?.text ?? obj?.soru ?? obj?.q ?? obj?.soruMetni ?? '')
       .split(/\r?\n/)
       .map(l => stripMd(l.trim()))
@@ -235,30 +235,29 @@ function optionRunAhead(lines: string[], from: number, n = 8): boolean {
  *     `answer` sayı (0 tabanlı — uygulamanın kendi şeması), harf ("B") veya şıkkın metni
  *     olabilir; `options` dizi ya da { A: "...", B: "..." } nesnesi ya da ayraçlı metin.
  *     Sarmalama serbest: [{...}] , {"questions":[{...}]}, {"sorular":[...]}, {"items":[...]}.
- *  2) Düz metin — panodan/Word'den/Markdown çıktısından gelen kalıp. ÖRNEK:
+ *  2) Düz metin — panodan/Word'den/Markdown çıktısından gelen kalıp. ÖRNEK
+ *     (panelin “Örnek biçimi doldur” taslağı, sampleBulkText):
  *
- *        1. IV. Mehmet dönemindeki Osmanlı-Lehistan ilişkileri önemli kazanımlar
- *           içermektedir.
+ *        1. Osmanlı Devleti'nin Kuruluş Dönemi'nde gerçekleşen bazı gelişmeler şunlardır:
  *
- *           I. Bucaş Antlaşması IV. Mehmet döneminde yapılmıştır.
+ *        I. İlk Osmanlı parası Orhan Bey döneminde bastırılmıştır.
+ *        II. İlk medrese İznik'te açılmıştır.
+ *        III. Rumeli'ye ilk geçiş I. Murat döneminde gerçekleşmiştir.
  *
- *           II. Bu antlaşmayla Podolya ve Ukrayna Osmanlı topraklarına katılmıştır.
- *
- *           **Yukarıdaki öncüllerden hangileri ... doğrudur?**
+ *        Yukarıdakilerden hangileri doğrudur?
  *
  *        A) Yalnız I
- *
- *        B) I ve II
- *
- *        C) I ve III
- *
+ *        B) Yalnız III
+ *        C) I ve II
  *        D) II ve III
- *
  *        E) I, II ve III
  *
- *        Cevap: E
+ *        Cevap: C
+ *        Açıklama: İlk Osmanlı parası ve ilk medrese Orhan Bey dönemindedir...
  *
- *        Açıklama: Bucaş Antlaşması IV. Mehmet döneminde yapılmıştır...
+ *     Öncüller alt alta, aralarında boş satır OLMADAN; “Cevap:” ile “Açıklama:”
+ *     de bitişik. (Eski usul boş satırlı yapıştırma da kabul edilir — öncüller
+ *     yine aynı sıkışık biçime çevrilir, bkz. joinQuestion.)
  *
  *     Yani: soru bölümü birden çok PARAGRAFTAN oluşabilir (öncüller,Roman rakam
  *     maddeler, kalın vurgulu soru cümlesi) ve paragraflar arasında boş satır
@@ -272,8 +271,8 @@ function optionRunAhead(lines: string[], from: number, n = 8): boolean {
  *
  *     Markdown/RTF artıkları temizlenir: `**kalın**`, `__`, `# başlık`, kaçışlı
  *     `\*\*`, satır arası `---` ayraçları, `&nbsp;`, sıfır genişlikli karakterler.
- *     Soru metnindeki paragraf yapısı `\n\n` olarak KORUNUR (test ekranında
- *     öncüller alt alta görünür).
+ *     Soru metnindeki paragraf yapısı `\n\n` olarak KORUNUR; öncüller (`I.`,
+ *     `II.` …) ise tek `\n` ile alt alta yazılır (test ekranında arada boşluk yok).
  *
  * Ayrıca iki saf yardımcı toplu SİLME bölümünde kullanılır: `parseIndexRange`
  * ("1-5, 12" → indeksler) ve `findDuplicateQuestionIds` (yinelenen soru id’leri).
@@ -369,6 +368,71 @@ function joinParas(parts: string[]): string {
     .filter(par => par.length)
     .map(par => par.join(' '))
     .join('\n\n')
+    .trim();
+}
+
+const ROMAN_NUMS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+
+/** `I. …` / `II) …` / `3. …` gibi öncül satırının türü ve sırası; değilse null. */
+function premiseNo(line: string): { kind: 'roman' | 'digit'; n: number } | null {
+  const roman = /^([IVX]{1,4})\s*[.)]\s+\S/.exec(line);
+  if (roman) {
+    const n = ROMAN_NUMS.indexOf(roman[1]) + 1;
+    return n > 0 ? { kind: 'roman', n } : null;
+  }
+  const digit = /^(\d{1,2})\s*[.)]\s+\S/.exec(line);
+  return digit ? { kind: 'digit', n: Number(digit[1]) } : null;
+}
+
+/**
+ * Soru gövdesini birleştirir. joinParas'tan farkı ÖNCÜLLER: `I.`, `II.`, `III.`
+ * (veya gövdedeki `1.`, `2.` maddeleri) her zaman kendi satırında kalır ve
+ * aralarına boş satır KONMAZ — kaynakta aralarında boş satır olsa da olmasa da:
+ *
+ *     Giriş cümlesi:
+ *
+ *     I. Birinci öncül.
+ *     II. İkinci öncül.
+ *
+ *     Yukarıdakilerden hangileri doğrudur?
+ *
+ * Öncül sayılma şartı (yanlış pozitifi önlemek için): ilk satır asla öncül
+ * değildir; öncül listesi `I.`/`1.` ile başlar ve ya boş satırdan ya da cümle
+ * sonu işaretinden (`. : ? ! ;`) sonra gelir — böylece "… ilk geçiş⏎I. Murat
+ * döneminde" gibi sarılmış satır öncül sanılmaz. Sonraki öncüller sırayı izler
+ * (II, III, …). Öncülü boş satır olmadan izleyen `?` ile biten satır soru
+ * cümlesidir; diğer satırlar sarılmış öncül metni olarak eklenir.
+ */
+function joinQuestion(parts: string[]): string {
+  const units: { text: string; premise: boolean }[] = [];
+  let gap = true;
+  let expect: { kind: 'roman' | 'digit'; n: number } | null = null;
+  for (const part of parts) {
+    if (!part) {
+      gap = true;
+      continue;
+    }
+    const line = part.replace(/\s+/g, ' ').trim();
+    if (!line) continue;
+    const last = units[units.length - 1];
+    const pm = last ? premiseNo(line) : null;
+    const startsList = !!pm && pm.n === 1 && (gap || /[.:?!;…]$/.test(last.text));
+    const continuesList =
+      !!pm && !!last?.premise && !!expect && pm.kind === expect.kind && pm.n === expect.n;
+    if (pm && (startsList || continuesList)) {
+      units.push({ text: line, premise: true });
+      expect = { kind: pm.kind, n: pm.n + 1 };
+    } else if (last && !gap && !(last.premise && /\?\s*$/.test(line))) {
+      last.text = `${last.text} ${line}`;
+    } else {
+      units.push({ text: line, premise: false });
+      expect = null;
+    }
+    gap = false;
+  }
+  return units
+    .map((u, i) => (i === 0 ? '' : u.premise && units[i - 1].premise ? '\n' : '\n\n') + u.text)
+    .join('')
     .trim();
 }
 
@@ -613,7 +677,7 @@ function parseTextLabelized(
   const notes: string[] = [];
 
   records.forEach((r, idx) => {
-    const question = joinParas(r.qParts).replace(QUESTION_PREFIX, '').replace(QNUM_STRIP, '').trim();
+    const question = joinQuestion(r.qParts).replace(QUESTION_PREFIX, '').replace(QNUM_STRIP, '').trim();
     const { options } = cleanOptions(r.optLines);
     const answer = r.answerToken != null ? resolveAnswerToken(r.answerToken, options) : r.marked;
     const explanation = joinParas(r.expParts);
@@ -822,31 +886,24 @@ export function findDuplicateQuestionIds(
 /** "Örnek biçimi doldur" düğmesinin doldurduğu metin — panelde kullanılan kalıp. */
 export function sampleBulkText(): string {
   return [
-    '1. IV. Mehmet dönemindeki Osmanlı-Lehistan ilişkileri önemli kazanımlar ve tartışmalı',
-    'gelişmeler içermektedir.',
+    "1. Osmanlı Devleti'nin Kuruluş Dönemi'nde gerçekleşen bazı gelişmeler şunlardır:",
     '',
-    'I. Bucaş Antlaşması IV. Mehmet döneminde yapılmıştır.',
+    'I. İlk Osmanlı parası Orhan Bey döneminde bastırılmıştır.',
+    "II. İlk medrese İznik'te açılmıştır.",
+    "III. Rumeli'ye ilk geçiş I. Murat döneminde gerçekleşmiştir.",
     '',
-    'II. Bu antlaşmayla Podolya ve Ukrayna Osmanlı topraklarına katılmıştır.',
-    '',
-    'III. Antlaşmadaki vergi maddesi Lehistan Diyet Meclisi tarafından iptal edilmiştir.',
-    '',
-    '**Yukarıdaki öncüllerden hangileri doğru bilgiler içermektedir?**',
+    'Yukarıdakilerden hangileri doğrudur?',
     '',
     'A) Yalnız I',
-    '',
-    'B) I ve II',
-    '',
-    'C) I ve III',
-    '',
+    'B) Yalnız III',
+    'C) I ve II',
     'D) II ve III',
-    '',
     'E) I, II ve III',
     '',
-    'Cevap: E',
-    '',
-    'Açıklama: Bucaş Antlaşması IV. Mehmet döneminde yapılmış, Podolya ve Ukrayna',
-    'Osmanlı’ya katılmış, vergi maddesi ise Diyet Meclisi tarafından iptal edilmiştir.',
+    'Cevap: C',
+    'Açıklama: İlk Osmanlı parası Orhan Bey döneminde bastırılmış, ilk medrese de',
+    "yine Orhan Bey döneminde İznik'te açılmıştır. Rumeli'ye ilk geçiş ise Orhan Bey",
+    'döneminde (1353, Çimpe Kalesi) gerçekleşmiştir; bu nedenle III yanlıştır.',
     '',
     '2. Aşağıdaki antlaşmalardan hangisi ile Osmanlı Devleti, Karadeniz’in bir Türk',
     'gölü olmaktan çıktığını kabul etmiştir?',
@@ -857,7 +914,6 @@ export function sampleBulkText(): string {
     'D) Berlin',
     '',
     'Cevap: A',
-    '',
-    'Açıklama: Küçük Kaynarca ile Karadeniz ticaretine Rus gemilerine açık hale geldi.',
+    'Açıklama: Küçük Kaynarca Antlaşması ile Karadeniz, Rus ticaret gemilerine açılmıştır.',
   ].join('\n');
 }
