@@ -18,6 +18,7 @@ import { fetchTopicQuestions } from '../lib/kpssApi';
 import {
   formatDuration,
   formatNet,
+  formatQuestionLayout,
   prepareQuizQuestions,
 } from '../lib/textUtils';
 
@@ -398,7 +399,7 @@ export const QuizResultScreen: React.FC<Props> = ({ route, navigation }) => {
                   </View>
 
                   <Text style={[styles.reviewQuestion, { color: colors.text }]}>
-                    {q.question}
+                    {formatQuestionLayout(q.question)}
                   </Text>
 
                   {!isBlank && chosen !== undefined && (
