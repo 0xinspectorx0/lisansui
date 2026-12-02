@@ -3,15 +3,20 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { useAppTheme, COURSES } from '../lib/theme';
+import { useNavigation } from '@react-navigation/native';
 import { useAdmin } from '../lib/AdminContext';
 import { useMembership } from '../lib/MembershipContext';
 import { CourseId, Question } from '../lib/types';
 import { ALL_COURSE_IDS } from '../lib/adminStore';
 import { formatQuestionLayout } from '../lib/textUtils';
 import {
+  QuestionMatch,
+  QuestionPool,
   QuestionReport,
   ReportQuestionGroup,
+  canonicalQuestionId,
   deleteReport,
+  findReportedQuestion,
   formatReportDate,
   groupReports,
   listReports,
@@ -56,6 +61,7 @@ const toDraft = (q: Question): Draft => ({
 export const AdminReportsScreen: React.FC = () => {
   const { colors } = useAppTheme();
   const admin = useAdmin();
+  const navigation = useNavigation<any>();
   const { member } = useMembership();
   const adminLabel = member?.email || member?.displayName || 'admin';
 
@@ -66,7 +72,9 @@ export const AdminReportsScreen: React.FC = () => {
 
   /** Açık detay: hangi soru grubu; soru içerik yüklemesi ve düzenleme durumu. */
   const [openKey, setOpenKey] = useState<string | null>(null);
-  const [live, setLive] = useState<Question | null | undefined>(undefined);
+  /** Bulunan soru (konu konumu ile). undefined = yükleniyor, null = bulunamadı. */
+  const [match, setMatch] = useState<QuestionMatch | null | undefined>(undefined);
+  const live: Question | null | undefined = match === undefined ? undefined : match?.question ?? null;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
@@ -106,22 +114,44 @@ export const AdminReportsScreen: React.FC = () => {
   const courseName = (id: string) =>
     admin.courseTitle(id as CourseId, COURSES[id as CourseId]?.title || id);
 
+  /**
+   * Bildirilen soruyu bulur: önce bildirilen konu, sonra dersin diğer konuları
+   * (taşınmış olabilir). Kimlik eşleşmesi önekten bağımsızdır; son çare metin.
+   */
+  const locate = useCallback(
+    async (g: Pick<ReportQuestionGroup, 'courseId' | 'topicDocId' | 'questionId' | 'questionText'>) => {
+      const courseId = g.courseId as CourseId;
+      const topics = admin.topicsFor(courseId);
+      const load = async (docId: string, name?: string): Promise<QuestionPool> => ({
+        courseId,
+        docId,
+        topicName: name,
+        questions: await admin.loadQuestions(courseId, docId).catch(() => [] as Question[]),
+      });
+      const home = g.topicDocId
+        ? [await load(g.topicDocId, topics.find(t => t.docId === g.topicDocId)?.name || undefined)]
+        : [];
+      const first = findReportedQuestion(home, g);
+      if (first) return first;
+      const rest = await Promise.all(
+        topics.filter(t => t.docId !== g.topicDocId).map(t => load(t.docId, t.name))
+      );
+      return findReportedQuestion([...home, ...rest], g);
+    },
+    [admin]
+  );
+
   const openDetail = async (g: ReportQuestionGroup) => {
     const key = `${g.courseId}::${g.topicDocId}::${g.questionId}`;
     setOpenKey(key);
     setEditing(false);
     setDraft(null);
     setNotice(null);
-    setLive(undefined);
+    setMatch(undefined);
     try {
-      if (!g.topicDocId) {
-        setLive(null);
-        return;
-      }
-      const list = await admin.loadQuestions(g.courseId as CourseId, g.topicDocId);
-      setLive(list.find(q => String(q.id) === String(g.questionId)) ?? null);
+      setMatch(await locate(g));
     } catch {
-      setLive(null);
+      setMatch(null);
     }
   };
 
@@ -143,12 +173,18 @@ export const AdminReportsScreen: React.FC = () => {
     !!draft && !!draft.question.trim() && draft.options.filter(o => o.trim()).length >= 2;
 
   const saveEdit = async () => {
-    if (!detail || !draft || !draftValid || busy) return;
+    if (!detail || !match || !draft || !draftValid || busy) return;
     setBusy(true);
     try {
-      const courseId = detail.courseId as CourseId;
-      const docId = detail.topicDocId;
-      await admin.materializeQuestions(courseId, docId);
+      const courseId = match.courseId as CourseId;
+      const docId = match.docId;
+      const list = await admin.materializeQuestions(courseId, docId);
+      // Düzenlenecek soru, yöneticinin GERÇEK listesindeki kimliğiyle güncellenir
+      // (bildirimdeki kimlik eski önekli biçimde olabilir).
+      const target =
+        list.find(q => String(q.id) === String(match.question.id)) ??
+        list.find(q => canonicalQuestionId(q.id) === canonicalQuestionId(match.question.id));
+      if (!target) throw new Error('Soru konunun güncel listesinde bulunamadı; listeyi yenileyip tekrar dene.');
       // Boş şıkları at; doğru cevabın indeksini kalanlara göre yeniden hesapla.
       const kept = draft.options.map((o, i) => ({ o: o.trim(), i })).filter(x => x.o);
       const options = kept.map(x => x.o);
@@ -160,8 +196,8 @@ export const AdminReportsScreen: React.FC = () => {
         answer,
         explanation: draft.explanation.trim(),
       };
-      admin.updateQuestion(courseId, docId, detail.questionId, patch);
-      setLive(prev => (prev ? { ...prev, ...patch } : prev));
+      admin.updateQuestion(courseId, docId, String(target.id), patch);
+      setMatch(m => (m ? { ...m, question: { ...m.question, ...target, ...patch } } : m));
       setEditing(false);
       setDraft(null);
       setNotice({ tone: 'success', text: 'Soru kaydedildi. Bildirimleri “çözüldü” olarak işaretleyebilirsin.' });
@@ -172,7 +208,7 @@ export const AdminReportsScreen: React.FC = () => {
     }
   };
 
-  const runAction = async (fn: () => Promise<void>, ok: string) => {
+  const runAction = async (fn: () => Promise<unknown>, ok: string) => {
     if (busy) return;
     setBusy(true);
     try {
@@ -212,6 +248,31 @@ export const AdminReportsScreen: React.FC = () => {
 
   const topicExists = (courseId: string, docId: string) =>
     admin.topicsFor(courseId as CourseId).some(t => t.docId === docId);
+
+  const noticeView = notice ? (
+    <View
+      style={[
+        styles.notice,
+        { width: '100%', marginBottom: 0, backgroundColor: notice.tone === 'success' ? colors.successSoft : colors.dangerSoft },
+      ]}
+    >
+      <Ionicons
+        name={notice.tone === 'success' ? 'checkmark-circle' : 'alert-circle'}
+        size={15}
+        color={notice.tone === 'success' ? colors.success : colors.danger}
+      />
+      <Text
+        style={{
+          flex: 1,
+          fontSize: 12.5,
+          fontWeight: '700',
+          color: notice.tone === 'success' ? colors.success : colors.danger,
+        }}
+      >
+        {notice.text}
+      </Text>
+    </View>
+  ) : null;
 
   return (
     <AdminScaffold
@@ -328,6 +389,7 @@ export const AdminReportsScreen: React.FC = () => {
         footer={
           editing ? (
             <>
+              {noticeView}
               <AdminButton
                 label="Vazgeç"
                 tone="neutral"
@@ -347,6 +409,7 @@ export const AdminReportsScreen: React.FC = () => {
             </>
           ) : (
             <>
+              {noticeView}
               <AdminButton
                 label="Bildirimleri sil"
                 tone="danger"
@@ -355,14 +418,18 @@ export const AdminReportsScreen: React.FC = () => {
                 disabled={busy || !detail?.reports.length}
                 onPress={() => setConfirmDelete('all')}
               />
-              <AdminButton
-                label="Çözüldü işaretle"
-                tone="success"
-                icon="checkmark-done"
-                flex
-                disabled={busy || !detail?.openCount}
-                onPress={resolveAll}
-              />
+              {detail?.openCount ? (
+                <AdminButton
+                  label={busy ? 'İşleniyor…' : `Çözüldü işaretle (${detail.openCount})`}
+                  tone="success"
+                  icon="checkmark-done"
+                  flex
+                  disabled={busy}
+                  onPress={resolveAll}
+                />
+              ) : (
+                <AdminButton label="Kapat" tone="neutral" icon="checkmark" flex onPress={closeDetail} />
+              )}
             </>
           )
         }
@@ -389,31 +456,6 @@ export const AdminReportsScreen: React.FC = () => {
                 />
               )}
             </View>
-
-            {notice && (
-              <View
-                style={[
-                  styles.notice,
-                  { backgroundColor: notice.tone === 'success' ? colors.successSoft : colors.dangerSoft },
-                ]}
-              >
-                <Ionicons
-                  name={notice.tone === 'success' ? 'checkmark-circle' : 'alert-circle'}
-                  size={15}
-                  color={notice.tone === 'success' ? colors.success : colors.danger}
-                />
-                <Text
-                  style={{
-                    flex: 1,
-                    fontSize: 12.5,
-                    fontWeight: '700',
-                    color: notice.tone === 'success' ? colors.success : colors.danger,
-                  }}
-                >
-                  {notice.text}
-                </Text>
-              </View>
-            )}
 
             {editing && draft ? (
               <>
@@ -492,16 +534,40 @@ export const AdminReportsScreen: React.FC = () => {
                 {live === null && (
                   <AdminCard pad={12}>
                     <Text style={{ color: colors.warning, fontWeight: '800', fontSize: 12.5 }}>
-                      Soru bu konuda artık bulunamadı
                       {detail.topicDocId && !topicExists(detail.courseId, detail.topicDocId)
-                        ? ' (konu silinmiş)'
-                        : ' (silinmiş ya da taşınmış olabilir)'}
-                      .
+                        ? 'Bildirilen konu artık yok ve soru dersin diğer konularında da bulunamadı.'
+                        : 'Soru bu derste bulunamadı (silinmiş ya da metni ve kimliği değişmiş olabilir).'}
                     </Text>
                     <Text style={{ color: colors.textSecondary, fontSize: 12.5, marginTop: 6, lineHeight: 18 }}>
                       Bildirim anındaki metin: {detail.questionText || '—'}
                     </Text>
+                    {!!detail.topicDocId && topicExists(detail.courseId, detail.topicDocId) && (
+                      <AdminButton
+                        small
+                        tone="ghost"
+                        icon="open-outline"
+                        label="Soru Havuzunda aç"
+                        style={{ marginTop: 10, alignSelf: 'flex-start' }}
+                        onPress={() => {
+                          closeDetail();
+                          navigation.navigate('AdminQuestions', {
+                            courseId: detail.courseId,
+                            topicDocId: detail.topicDocId,
+                          });
+                        }}
+                      />
+                    )}
                   </AdminCard>
+                )}
+                {match && match.how === 'moved' && (
+                  <Text style={{ color: colors.textSecondary, fontSize: 11.5, marginBottom: 8 }}>
+                    Soru başka konuya taşınmış: {match.topicName || match.docId}
+                  </Text>
+                )}
+                {match && match.how === 'text' && (
+                  <Text style={{ color: colors.textSecondary, fontSize: 11.5, marginBottom: 8 }}>
+                    Soru metniyle eşleştirildi ({match.topicName || match.docId}).
+                  </Text>
                 )}
                 {live && (
                   <AdminCard pad={12}>

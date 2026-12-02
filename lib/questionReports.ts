@@ -96,43 +96,81 @@ export async function listReports(): Promise<QuestionReport[]> {
   return Array.isArray(body) ? (body as QuestionReport[]) : [];
 }
 
+/**
+ * PATCH/DELETE sonucunu doğrular. PostgREST, RLS satırı süzdüğünde HATA DÖNMEZ —
+ * 204 ile "0 satır" der. Bu yüzden `return=representation` isteyip gerçekten
+ * değişen satırları sayıyoruz; 0 ise sessiz başarı yerine açık hata veriyoruz.
+ */
+async function changedRows(res: { ok: boolean; status: number; json: () => Promise<any> }, what: string) {
+  if (!res.ok) {
+    if (res.status === 401 || res.status === 403) {
+      throw new Error(`${what}: yönetici yetkisi doğrulanamadı (${res.status}). Yeniden giriş yapmayı dene.`);
+    }
+    throw new Error(`${what} (${res.status || 'bağlantı yok'})`);
+  }
+  let body: any = null;
+  try {
+    body = await res.json();
+  } catch {
+    body = null;
+  }
+  const rows: QuestionReport[] = Array.isArray(body) ? body : [];
+  if (!rows.length) {
+    throw new Error(`${what}: hiçbir kayıt değişmedi (yetki yok ya da bildirim artık mevcut değil).`);
+  }
+  return rows;
+}
+
+const WRITE_HEADERS = { Prefer: 'return=representation' };
+
 export async function setReportStatus(
   id: string,
   status: 'open' | 'resolved',
   by: string
-): Promise<void> {
+): Promise<QuestionReport[]> {
   const patch =
     status === 'resolved'
       ? { status, resolvedAt: new Date().toISOString(), resolvedBy: by }
       : { status, resolvedAt: null, resolvedBy: null };
   const res = await restFetch('question_reports', `id=eq.${encodeURIComponent(id)}`, {
     method: 'PATCH',
-    headers: { Prefer: 'return=minimal' },
+    headers: WRITE_HEADERS,
     body: JSON.stringify(patch),
   });
-  if (!res.ok) throw new Error(`Güncellenemedi (${res.status})`);
+  return changedRows(res, status === 'resolved' ? 'Çözüldü işaretlenemedi' : 'Yeniden açılamadı');
 }
 
 /** Bir sorunun tüm açık bildirimlerini çözüldü olarak işaretler. */
-export async function resolveQuestionReports(questionId: string, by: string): Promise<void> {
+export async function resolveQuestionReports(questionId: string, by: string): Promise<QuestionReport[]> {
   const res = await restFetch(
     'question_reports',
     `questionId=eq.${encodeURIComponent(questionId)}&status=eq.open`,
     {
       method: 'PATCH',
-      headers: { Prefer: 'return=minimal' },
+      headers: WRITE_HEADERS,
       body: JSON.stringify({ status: 'resolved', resolvedAt: new Date().toISOString(), resolvedBy: by }),
     }
   );
-  if (!res.ok) throw new Error(`Güncellenemedi (${res.status})`);
+  return changedRows(res, 'Çözüldü işaretlenemedi');
 }
 
-export async function deleteReport(id: string): Promise<void> {
+export async function deleteReport(id: string): Promise<QuestionReport[]> {
   const res = await restFetch('question_reports', `id=eq.${encodeURIComponent(id)}`, {
     method: 'DELETE',
-    headers: { Prefer: 'return=minimal' },
+    headers: WRITE_HEADERS,
   });
-  if (!res.ok) throw new Error(`Silinemedi (${res.status})`);
+  return changedRows(res, 'Silinemedi');
+}
+
+/** Sunucunun döndürdüğü güncel satırları listeye işler (silinenler için `remove`). */
+export function applyReportRows(
+  list: QuestionReport[],
+  rows: QuestionReport[],
+  remove = false
+): QuestionReport[] {
+  const byId = new Map(rows.map(r => [String(r.id), r]));
+  if (remove) return list.filter(r => !byId.has(String(r.id)));
+  return list.map(r => byId.get(String(r.id)) ?? r);
 }
 
 /* ------------------------------------------------------------ gruplama */
@@ -230,4 +268,82 @@ export function formatReportDate(iso: string): string {
     hour: '2-digit',
     minute: '2-digit',
   });
+}
+
+/* ------------------------------------------------------- soruyu bulma */
+
+/**
+ * Kimliğin konu öneklerinden arınmış hali: `konu::konu::x` → `x`.
+ * Eski sürüm her bulut yazmasında öneki yeniden eklediği için aynı soru
+ * `konu::x`, `konu::konu::x` … biçimlerinde görülebilir; hepsi aynı soru.
+ */
+export function canonicalQuestionId(id: unknown): string {
+  const s = String(id ?? '');
+  const i = s.lastIndexOf('::');
+  return i >= 0 ? s.slice(i + 2) : s;
+}
+
+const normText = (t: unknown) =>
+  String(t ?? '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLocaleLowerCase('tr-TR');
+
+export interface QuestionPool {
+  courseId: string;
+  docId: string;
+  topicName?: string;
+  questions: Question[];
+}
+
+export interface QuestionMatch {
+  courseId: string;
+  docId: string;
+  topicName?: string;
+  question: Question;
+  /** Nasıl bulundu — yöneticiye gösterilir. */
+  how: 'exact' | 'canonical' | 'moved' | 'text';
+}
+
+/**
+ * Bildirilen soruyu havuzlarda bulur. Sıra: bildirilen konuda birebir kimlik →
+ * bildirilen konuda önekten arınmış kimlik → başka konularda birebir/arınmış
+ * kimlik (taşınmış) → soru metni (tek eşleşme varsa).
+ */
+export function findReportedQuestion(
+  pools: QuestionPool[],
+  report: Pick<QuestionReport, 'questionId' | 'topicDocId' | 'questionText'>
+): QuestionMatch | null {
+  const id = String(report.questionId);
+  const canon = canonicalQuestionId(id);
+  const home = pools.filter(p => p.docId === report.topicDocId);
+  const others = pools.filter(p => p.docId !== report.topicDocId);
+  const pick = (
+    list: QuestionPool[],
+    test: (q: Question) => boolean,
+    how: QuestionMatch['how'],
+    unique = false
+  ): QuestionMatch | null => {
+    const hits: QuestionMatch[] = [];
+    for (const p of list) {
+      for (const q of p.questions) {
+        if (test(q)) hits.push({ courseId: p.courseId, docId: p.docId, topicName: p.topicName, question: q, how });
+      }
+    }
+    if (!hits.length) return null;
+    if (unique && hits.length > 1) return null;
+    return hits[0];
+  };
+  const text = normText(report.questionText);
+  return (
+    pick(home, q => String(q.id) === id, 'exact') ||
+    pick(home, q => canonicalQuestionId(q.id) === canon, 'canonical', true) ||
+    pick(others, q => String(q.id) === id, 'moved') ||
+    // Yalnız öneki olan (konuya özgü) kimlikler başka konuda aranır; çıplak
+    // sıra numaraları ("3") konular arasında çakışabilir.
+    (id.includes('::') || canon.length > 6
+      ? pick(others, q => canonicalQuestionId(q.id) === canon, 'moved', true)
+      : null) ||
+    (text ? pick([...home, ...others], q => normText(q.question) === text, 'text', true) : null)
+  );
 }
