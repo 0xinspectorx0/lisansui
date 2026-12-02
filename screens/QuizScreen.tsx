@@ -20,6 +20,8 @@ import { useAdmin } from '../lib/AdminContext';
 import { RootStackParamList } from '../lib/types';
 import { formatDuration, formatQuestionLayout } from '../lib/textUtils';
 import { QuestionNavStrip } from '../components/QuestionNavStrip';
+import { ReportQuestionModal } from '../components/ReportQuestionModal';
+import { useMembership } from '../lib/MembershipContext';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Quiz'>;
 
@@ -52,6 +54,8 @@ export const QuizScreen: React.FC<Props> = ({ route, navigation }) => {
     session.timedMinutes ? session.timedMinutes * 60 : null
   );
   const [exitModalVisible, setExitModalVisible] = useState(false);
+  const [reportVisible, setReportVisible] = useState(false);
+  const { signedIn } = useMembership();
 
   const answersRef = useRef(answers);
   answersRef.current = answers;
@@ -213,6 +217,16 @@ export const QuizScreen: React.FC<Props> = ({ route, navigation }) => {
                 : formatDuration(elapsedSec)}
             </Text>
           </View>
+
+          <Pressable
+            onPress={() => setReportVisible(true)}
+            style={[styles.iconCircle, { backgroundColor: colors.surfaceSecondary }]}
+            hitSlop={8}
+            accessibilityLabel="Soruyu hatalı olarak bildir"
+            testID="report-question-button"
+          >
+            <Ionicons name="warning-outline" size={18} color={colors.textSecondary} />
+          </Pressable>
 
           {admin.featureOn('favorites') && (
           <Pressable
@@ -478,6 +492,20 @@ export const QuizScreen: React.FC<Props> = ({ route, navigation }) => {
           </Pressable>
         )}
       </View>
+
+      {/* Hatalı soru bildirimi */}
+      <ReportQuestionModal
+        visible={reportVisible}
+        question={currentQuestion}
+        questionNo={currentIndex + 1}
+        signedIn={signedIn}
+        colors={colors}
+        onClose={() => setReportVisible(false)}
+        onRequestSignIn={() => {
+          setReportVisible(false);
+          navigation.navigate('Auth', { mode: 'giris' });
+        }}
+      />
 
       {/* Clean Exit / Finish Early Modal */}
       <Modal
