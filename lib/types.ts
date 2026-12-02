@@ -106,6 +106,7 @@ export type RootStackParamList = {
   AdminCourses: undefined;
   AdminSettings: undefined;
   AdminMembership: undefined;
+  AdminReports: undefined;
   Auth: { mode?: AuthRouteMode } | undefined;
   Profile: undefined;
   MembershipPaywall: undefined;

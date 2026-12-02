@@ -43,6 +43,7 @@ import { AdminTipsScreen } from './screens/AdminTipsScreen';
 import { AdminCoursesScreen } from './screens/AdminCoursesScreen';
 import { AdminSettingsScreen } from './screens/AdminSettingsScreen';
 import { AdminMembershipScreen } from './screens/AdminMembershipScreen';
+import { AdminReportsScreen } from './screens/AdminReportsScreen';
 import { AuthScreen } from './screens/AuthScreen';
 import { ProfileScreen } from './screens/ProfileScreen';
 import { MembershipPaywallScreen } from './screens/MembershipPaywallScreen';
@@ -63,6 +64,7 @@ const ProtectedAdminTips = protectAdmin(AdminTipsScreen);
 const ProtectedAdminCourses = protectAdmin(AdminCoursesScreen);
 const ProtectedAdminSettings = protectAdmin(AdminSettingsScreen);
 const ProtectedAdminMembership = protectAdmin(AdminMembershipScreen);
+const ProtectedAdminReports = protectAdmin(AdminReportsScreen);
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<MainTabParamList>();
@@ -93,6 +95,7 @@ const linking: LinkingOptions<RootStackParamList> = {
       AdminTips: 'admin/ipuclari',
       AdminCourses: 'admin/dersler',
       AdminSettings: 'admin/ayarlar',
+      AdminReports: 'admin/hatali-sorular',
     },
   },
   getStateFromPath(path, options) {
@@ -390,6 +393,7 @@ function RootNavigator() {
             <Stack.Screen name="AdminCourses" component={ProtectedAdminCourses} />
             <Stack.Screen name="AdminSettings" component={ProtectedAdminSettings} />
             <Stack.Screen name="AdminMembership" component={ProtectedAdminMembership} />
+            <Stack.Screen name="AdminReports" component={ProtectedAdminReports} />
             <Stack.Screen name="Auth" component={AuthScreen} />
             <Stack.Screen name="Profile" component={ProfileScreen} />
             <Stack.Screen

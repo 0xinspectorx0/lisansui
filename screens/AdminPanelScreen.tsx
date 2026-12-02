@@ -41,6 +41,13 @@ const SHORTCUTS: {
     route: 'AdminQuestions',
   },
   {
+    id: 'reports',
+    label: 'Hatalı Sorular',
+    desc: 'Kullanıcı bildirimleri: ders → konu, düzelt',
+    icon: 'warning-outline',
+    route: 'AdminReports',
+  },
+  {
     id: 'users',
     label: 'Kullanıcılar & VIP',
     desc: 'VIP ver/kaldır, rol, erişim durumu',
