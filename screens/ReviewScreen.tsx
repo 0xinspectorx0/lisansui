@@ -17,7 +17,7 @@ import { COURSE_LIST, COURSES, useAppTheme } from '../lib/theme';
 import { useApp } from '../lib/AppContext';
 import { VipLockedScreen, useVipLocked } from '../components/admin/VipGate';
 import { CourseId, RootStackParamList, SavedQuestion } from '../lib/types';
-import { prepareQuizQuestions } from '../lib/textUtils';
+import { formatQuestionLayout, prepareQuizQuestions } from '../lib/textUtils';
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E'];
 
@@ -139,7 +139,7 @@ export const ReviewScreen: React.FC = () => {
           style={[styles.qText, { color: colors.text }]}
           numberOfLines={isExpanded ? undefined : 3}
         >
-          {item.question}
+          {formatQuestionLayout(item.question)}
         </Text>
 
         {isExpanded && (

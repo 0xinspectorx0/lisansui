@@ -105,3 +105,105 @@ export function prepareQuizQuestions(
         }
   );
 }
+
+/* ------------------------------------------------ öncüllü soru gösterimi */
+
+const ROMAN_NUMERALS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+/** Satır başındaki öncül numarası (`I. …`, `II) …`, `3. …`); değilse null. */
+function linePremise(line: string): { kind: 'roman' | 'digit'; n: number } | null {
+  const roman = /^\s*([IVX]{1,4})\s*[.)]\s+\S/.exec(line);
+  if (roman) {
+    const n = ROMAN_NUMERALS.indexOf(roman[1]) + 1;
+    return n > 0 ? { kind: 'roman', n } : null;
+  }
+  const digit = /^\s*(\d{1,2})\s*[.)]\s+\S/.exec(line);
+  return digit ? { kind: 'digit', n: Number(digit[1]) } : null;
+}
+const SENTENCE_END = /[.!?…;:]$/;
+
+/**
+ * Tek satıra birleşmiş öncülleri ayırır:
+ *   "…şunlardır: I. Birinci. II. İkinci. III. Üçüncü. Yukarıdakilerden hangileri?"
+ *   → "…şunlardır:\n\nI. Birinci.\nII. İkinci.\nIII. Üçüncü.\n\nYukarıdakilerden hangileri?"
+ *
+ * "I. ve II. Meşrutiyet", "I. Dünya Savaşı … II. Dünya Savaşı" gibi metinleri
+ * BÖLMEMEK için şartlar katı: zincir I, II, III… sırasıyla gider; I'den önceki
+ * metin boş ya da `: . ? !` ile biter; sonuncusu hariç her öncül cümle sonu
+ * işaretiyle biter ve en az iki kelimedir. Şart sağlanmazsa satır aynen kalır.
+ */
+function splitInlinePremises(line: string): string {
+  const hits: { num: number; at: number }[] = [];
+  for (const m of line.matchAll(/(^|\s)([IVX]{1,4})[.)]\s+(?=\S)/g)) {
+    const num = ROMAN_NUMERALS.indexOf(m[2]) + 1;
+    if (num > 0) hits.push({ num, at: (m.index ?? 0) + m[1].length });
+  }
+  const firstTwo = hits.findIndex(h => h.num === 2);
+  if (firstTwo < 0) return line;
+  let start = -1;
+  for (let i = firstTwo - 1; i >= 0; i--) {
+    if (hits[i].num === 1) {
+      start = i;
+      break;
+    }
+  }
+  if (start < 0) return line;
+  const chain = [hits[start]];
+  for (let i = start + 1, expect = 2; i < hits.length; i++) {
+    if (hits[i].num === expect) {
+      chain.push(hits[i]);
+      expect++;
+    }
+  }
+  const head = line.slice(0, chain[0].at).trim();
+  if (head && !/[:.?!…)]$/.test(head)) return line;
+  const premises = chain.map((h, i) =>
+    line.slice(h.at, i + 1 < chain.length ? chain[i + 1].at : line.length).trim()
+  );
+  const wordy = (p: string) => p.split(/\s+/).length >= 3; // numara + en az 2 kelime
+  if (!premises.every(wordy)) return line;
+  if (!premises.slice(0, -1).every(p => SENTENCE_END.test(p))) return line;
+
+  // Son öncüle yapışmış soru cümlesi ("… Yukarıdakilerden hangileri doğrudur?")
+  let tail = '';
+  const lastIdx = premises.length - 1;
+  const q = /^(.*[.!…])\s+([A-ZÇĞİÖŞÜ][^.!?]*\?)$/.exec(premises[lastIdx]);
+  if (q && !/^[IVX]{1,4}[.)]$/.test(q[1].trim())) {
+    premises[lastIdx] = q[1].trim();
+    tail = q[2].trim();
+  }
+  return [head, premises.join('\n'), tail].filter(Boolean).join('\n\n');
+}
+
+/**
+ * Soru metnini test ekranında gösterilecek biçime getirir: öncüller (I., II., …
+ * ya da satır başındaki 1., 2. maddeleri) ALT ALTA ve aralarında BOŞ SATIR
+ * OLMADAN. Hem tek satıra birleşmiş eski kayıtları hem öncülleri boş satırla
+ * ayrılmış kayıtları düzeltir; veriyi değiştirmez, yalnız gösterimi.
+ */
+export function formatQuestionLayout(raw: string | undefined | null): string {
+  if (!raw) return '';
+  const lines = raw
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .flatMap(l => splitInlinePremises(l).split('\n'));
+  const out: string[] = [];
+  let pendingBlank = false;
+  let prevPremise: { kind: 'roman' | 'digit'; n: number } | null = null;
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) {
+      if (out.length) pendingBlank = true;
+      continue;
+    }
+    // Boşluk yalnız bir önceki öncülün SIRADAKİ öncülünden önce silinir (I → II → III);
+    // "IV. Mehmet …" / "I. Murat …" diye başlayan giriş cümlesi öncül sayılmaz.
+    const pm = linePremise(line);
+    const continuesRun: boolean =
+      !!pm && !!prevPremise && pm.kind === prevPremise.kind && pm.n === prevPremise.n + 1;
+    if (pendingBlank && !continuesRun) out.push('');
+    out.push(line);
+    pendingBlank = false;
+    prevPremise = pm && (pm.n === 1 || continuesRun) ? pm : null;
+  }
+  return out.join('\n');
+}

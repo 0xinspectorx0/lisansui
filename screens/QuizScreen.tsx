@@ -18,7 +18,8 @@ import { useAppTheme } from '../lib/theme';
 import { useApp } from '../lib/AppContext';
 import { useAdmin } from '../lib/AdminContext';
 import { RootStackParamList } from '../lib/types';
-import { formatDuration } from '../lib/textUtils';
+import { formatDuration, formatQuestionLayout } from '../lib/textUtils';
+import { navMetrics, navScrollX } from '../lib/quizNav';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Quiz'>;
 
@@ -58,9 +59,35 @@ export const QuizScreen: React.FC<Props> = ({ route, navigation }) => {
   elapsedRef.current = elapsedSec;
   const finishedRef = useRef(false);
   const scrollRef = useRef<ScrollView>(null);
+  const navRef = useRef<ScrollView>(null);
+  const [navWidth, setNavWidth] = useState(0);
 
   const totalQuestions = session.questions.length;
   const currentQuestion = session.questions[currentIndex];
+  const nav = navMetrics(navWidth, totalQuestions);
+  const navScrolls = nav.scrolls;
+
+  // Web: fare tekerleği (dikey) yatay şeridi ileri/geri kaydırır.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !navScrolls) return;
+    const node: any = (navRef.current as any)?.getScrollableNode?.();
+    if (!node?.addEventListener) return;
+    const onWheel = (e: WheelEvent) => {
+      if (node.scrollWidth <= node.clientWidth) return;
+      const raw = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (!raw) return;
+      e.preventDefault();
+      node.scrollLeft += e.deltaMode === 1 ? raw * 16 : raw;
+    };
+    node.addEventListener('wheel', onWheel, { passive: false });
+    return () => node.removeEventListener('wheel', onWheel);
+  }, [navScrolls, navWidth]);
+
+  // Geçerli soru şeritte görünür kalsın (20'den fazla soruda ortalanır).
+  useEffect(() => {
+    if (!navScrolls || !navWidth) return;
+    navRef.current?.scrollTo({ x: navScrollX(currentIndex, navMetrics(navWidth, totalQuestions), navWidth), animated: true });
+  }, [currentIndex, navScrolls, navWidth, totalQuestions]);
 
   const finishQuiz = useCallback(() => {
     if (finishedRef.current) return;
@@ -247,11 +274,19 @@ export const QuizScreen: React.FC<Props> = ({ route, navigation }) => {
       </View>
 
       {/* Compact Question Navigator Strip */}
-      <View style={styles.navStripWrap}>
+      <View
+        style={styles.navStripWrap}
+        onLayout={e => setNavWidth(e.nativeEvent.layout.width)}
+      >
         <ScrollView
+          ref={navRef}
           horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.navStripContent}
+          showsHorizontalScrollIndicator={Platform.OS === 'web' && navScrolls}
+          scrollEnabled={navScrolls}
+          contentContainerStyle={[
+            styles.navStripContent,
+            { paddingHorizontal: nav.pad, gap: nav.gap },
+          ]}
         >
           {session.questions.map((q, idx) => {
             const ans = answers[idx];
@@ -277,15 +312,20 @@ export const QuizScreen: React.FC<Props> = ({ route, navigation }) => {
               <Pressable
                 key={`${q.id}_${idx}`}
                 onPress={() => goToQuestion(idx)}
+                hitSlop={{ top: 6, bottom: 6 }}
                 style={[
                   styles.qDot,
                   {
+                    width: nav.dot,
                     backgroundColor: bg,
                     borderColor: border,
                   },
                 ]}
               >
-                <Text style={[styles.qDotText, { color: txtColor }]}>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.qDotText, { color: txtColor, fontSize: nav.font }]}
+                >
                   {idx + 1}
                 </Text>
               </Pressable>
@@ -321,7 +361,7 @@ export const QuizScreen: React.FC<Props> = ({ route, navigation }) => {
           )}
 
           <Text style={[styles.questionText, { color: colors.text }]}>
-            {currentQuestion.question}
+            {formatQuestionLayout(currentQuestion.question)}
           </Text>
         </View>
 
@@ -652,14 +692,11 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   navStripContent: {
-    paddingHorizontal: 14,
-    gap: 6,
+    flexDirection: 'row',
   },
   qDot: {
-    minWidth: 30,
     height: 28,
-    paddingHorizontal: 6,
-    borderRadius: 8,
+    borderRadius: 7,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
