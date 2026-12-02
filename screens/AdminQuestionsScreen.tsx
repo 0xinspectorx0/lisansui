@@ -865,9 +865,9 @@ export const AdminQuestionsScreen: React.FC = () => {
               <Text style={[styles.bulkHint, { color: colors.textSecondary }]}>
                 Hedef konu: {currentTopic ? currentTopic.name : '—'} · tek seferde en fazla{' '}
                 {BULK_DEFAULT_MAX} soru. Her soru numarayla başlasın (1., 2., 3. …); numara
-                eksik/atlamsa sırayla tamamlarız. Soru bölümü birden çok paragraf olabilir
-                (öncüller dahil) — aradaki boş satırlar soruyu bölmez. Sonra şıklar A) … E),
-                sonra {"Cevap: B"} ve Açıklama: satırları. **kalın**, # başlık ve satır arası
+                eksik/atlamsa sırayla tamamlarız. Soru bölümü birden çok paragraf olabilir;
+                öncüller (I., II., III. …) alt alta, aralarında boş satır olmadan yazılır.
+                Sonra şıklar A) … E), sonra bitişik {"Cevap: B"} ve Açıklama: satırları. **kalın**, # başlık ve satır arası
                 ayraç gibi markdown artıkları temizlenir. JSON dizisi de kabul edilir.
               </Text>
               <AdminField
@@ -878,7 +878,7 @@ export const AdminQuestionsScreen: React.FC = () => {
                 autoCapitalize="none"
                 hint={formatBulkSummary(bulk)}
                 placeholder={
-                  '1. Aşağıdakilerden hangisi...?\n\n   I. Birinci öncül.\n\n   II. İkinci öncül.\n\nYukarıdaki öncüllerden hangileri doğrudur?\n\nA) Yalnız I\n\nB) Yalnız II\n\nC) I ve II\n\nCevap: C\n\nAçıklama: Kısa gerekçe buraya yazılır.'
+                  '1. Giriş cümlesi:\n\nI. Birinci öncül.\nII. İkinci öncül.\n\nYukarıdakilerden hangileri doğrudur?\n\nA) Yalnız I\nB) Yalnız II\nC) I ve II\n\nCevap: C\nAçıklama: Kısa gerekçe buraya yazılır.'
                 }
               />
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>

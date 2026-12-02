@@ -84,7 +84,8 @@ console.log('\x1b[1m[0] kullanıcının kalıbı: numaralı soru + öncüller + 
   ok(q1.question.includes('I. Bucaş Antlaşması') && q1.question.includes('III. Antlaşmadaki'), 'öncüller soru metninde kaldı');
   ok(q1.question.includes('doğru bilgiler içermektedir?'), 'son soru cümlesi gövdeye eklendi');
   ok(!/\*\*|\\\*/.test(q1.question), 'markdown ** ve kaçışları temizlendi', JSON.stringify(q1.question.slice(-60)));
-  ok((q1.question.match(/\n\n/g) || []).length === 4, 'paragraf yapısı korundu (5 paragraf)', String((q1.question.match(/\n\n/g) || []).length));
+  ok((q1.question.match(/\n\n/g) || []).length === 2, 'paragraf yapısı korundu (giriş · öncüller · soru cümlesi)', String((q1.question.match(/\n\n/g) || []).length));
+  ok(/yapılmıştır\.\nII\. Bu antlaşmayla[^\n]*\nIII\. Antlaşmadaki/.test(q1.question), 'boş satırlı öncüller arasında boşluk kalmadı (tek \\n)', JSON.stringify(q1.question));
   ok(!q1.options.some(o => /Bucaş|antlaşmayla/.test(o)), 'Roman rakamlı öncüller şık sanılmadı');
   ok(/^Bucaş Antlaşması IV\. Mehmet/.test(q1.explanation), 'açıklama alındı', q1.explanation.slice(0, 40));
   ok(res.items[1].question.includes('etkili olmuştur.'), '2. sorunun gövdesi tek paragraf');
@@ -282,7 +283,7 @@ console.log('\x1b[1m[2] JSON girişi\x1b[0m');
 {
   // JSON'da da çok paragraflı gövde + \n korunur
   const res = parseQuestionBulk(JSON.stringify([{ question: 'Gövde.\n\nI. öncül.\n\nII. öncül.', options: ['a', 'b'], answer: 0 }]));
-  ok((res.items[0]?.question.match(/\n\n/g) || []).length === 2, 'JSON gövdesindeki paragraflar korunuyor', JSON.stringify(res.items[0]?.question));
+  ok(res.items[0]?.question === 'Gövde.\n\nI. öncül.\nII. öncül.', 'JSON gövdesi: paragraf korunuyor, öncüller arası boşluk yok', JSON.stringify(res.items[0]?.question));
 }
 {
   const res = parseQuestionBulk(JSON.stringify({ questions: [{ question: 'Sarmalı', options: ['a', 'b'], answer: 1 }] }));
@@ -323,12 +324,56 @@ ok(resolveAnswerToken('C', ['a', 'b']) === null, 'listede olmayan harf null dön
 {
   const res = parseQuestionBulk(sampleBulkText());
   ok(res.items.length === 2 && res.issues.length === 0, 'örnek metin kendi ayrıştırıcısından temiz geçiyor', JSON.stringify(res.issues));
-  ok(res.items[0].options.length === 5 && res.items[0].answer === 4, 'örnek: öncüllü sorunun 5 şıkkı ve cevabı E', JSON.stringify(res.items[0]?.options));
-  ok(res.items[0].question.includes('III. Antlaşmadaki'), 'örnek: öncüller gövdede');
+  ok(res.items[0].options.length === 5 && res.items[0].answer === 2, 'örnek: öncüllü sorunun 5 şıkkı ve cevabı C', JSON.stringify(res.items[0]?.options));
+  ok(
+    res.items[0].question ===
+      "Osmanlı Devleti'nin Kuruluş Dönemi'nde gerçekleşen bazı gelişmeler şunlardır:\n\n" +
+        'I. İlk Osmanlı parası Orhan Bey döneminde bastırılmıştır.\n' +
+        "II. İlk medrese İznik'te açılmıştır.\n" +
+        "III. Rumeli'ye ilk geçiş I. Murat döneminde gerçekleşmiştir.\n\n" +
+        'Yukarıdakilerden hangileri doğrudur?',
+    'örnek: öncüller alt alta, aralarında boşluk yok',
+    JSON.stringify(res.items[0].question)
+  );
+  ok(/^İlk Osmanlı parası/.test(res.items[0].explanation) && /III yanlıştır\.$/.test(res.items[0].explanation), 'örnek: bitişik Cevap/Açıklama okundu', res.items[0].explanation);
+  const sample = sampleBulkText();
+  ok(!/\nI\..*\n\nII\./.test(sample) && !/Cevap: [A-E]\n\nAçıklama/.test(sample), 'örnek taslakta öncüller ve Cevap/Açıklama arasında boş satır yok');
   ok(res.items[1].options.length === 4 && res.items[1].answer === 0, 'örnek: ikinci soru 4 şıklı, cevap A', JSON.stringify(res.items[1]));
 }
 ok(formatBulkSummary(parseQuestionBulk('')) === 'Henüz bir şey yapıştırılmadı', 'boş giriş için özet');
 ok(/soru hazır/.test(formatBulkSummary(parseQuestionBulk(sampleBulkText()))), 'özet satırında hazır sayısı var');
+{
+  // Öncül biçimi: boş satırlı ve boş satırsız yazım AYNI metni üretir.
+  const compact = T([
+    '1. Giriş cümlesi şunlardır:',
+    'I. Birinci öncül',
+    'devamı sarılmış.',
+    'II. İkinci öncül.',
+    'III. Üçüncü öncül.',
+    'Yukarıdakilerden hangileri doğrudur?',
+    'A) Yalnız I',
+    'B) I ve II',
+    'Cevap: B',
+    'Açıklama: Gerekçe.',
+  ]);
+  const spaced = T([
+    '1. Giriş cümlesi şunlardır:', '', 'I. Birinci öncül', 'devamı sarılmış.', '', 'II. İkinci öncül.', '',
+    'III. Üçüncü öncül.', '', 'Yukarıdakilerden hangileri doğrudur?', '', 'A) Yalnız I', '', 'B) I ve II', '',
+    'Cevap: B', '', 'Açıklama: Gerekçe.',
+  ]);
+  const want = 'Giriş cümlesi şunlardır:\n\nI. Birinci öncül devamı sarılmış.\nII. İkinci öncül.\nIII. Üçüncü öncül.\n\nYukarıdakilerden hangileri doğrudur?';
+  const a = parseQuestionBulk(compact).items[0];
+  const b = parseQuestionBulk(spaced).items[0];
+  ok(a?.question === want, 'boş satırsız öncüller ayrı satırda kaldı (birleşmedi)', JSON.stringify(a?.question));
+  ok(b?.question === want, 'boş satırlı öncüller aynı sıkışık biçime çevrildi', JSON.stringify(b?.question));
+  ok(a?.answer === 1 && a?.explanation === 'Gerekçe.' && b?.explanation === 'Gerekçe.', 'bitişik ve boşluklu Cevap/Açıklama aynı okunuyor');
+  // Sarılmış "I. Murat" satırı öncül sanılmaz; ilk satırdaki "IV. Mehmet" de.
+  const wrap = parseQuestionBulk(T(['1. IV. Mehmet döneminde Rumeli’ye ilk geçiş', 'I. Murat zamanında mıdır?', 'A) Evet', 'B) Hayır', 'Cevap: B'])).items[0];
+  ok(wrap?.question === 'IV. Mehmet döneminde Rumeli’ye ilk geçiş I. Murat zamanında mıdır?', 'cümle ortasında sarılan "I. Murat" öncül sayılmadı', JSON.stringify(wrap?.question));
+  // Gövde maddesi 1., 2. de öncül gibi alt alta.
+  const digits = parseQuestionBulk(T(['1. Aşağıdakilerden hangileri doğrudur?', '1. madde bir', '2. madde iki', 'A) Yalnız 1', 'B) 1 ve 2', 'Cevap: B'])).items[0];
+  ok(digits?.question === 'Aşağıdakilerden hangileri doğrudur?\n\n1. madde bir\n2. madde iki', 'rakamlı gövde maddeleri alt alta', JSON.stringify(digits?.question));
+}
 {
   // hiçbir şey yakalanamazsa yönlendirici not
   const res = parseQuestionBulk('burada hiç soru yok, sadece paragraf');
