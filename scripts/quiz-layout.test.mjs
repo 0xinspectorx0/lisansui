@@ -57,13 +57,19 @@ assert.equal(navScrollX(0, navMetrics(400, 40), 400), 0, 'ilk soruda şerit baş
 assert.ok(navScrollX(30, navMetrics(400, 40), 400) > 0, 'ileri sorularda şerit kayar');
 
 const quiz = readFileSync('screens/QuizScreen.tsx', 'utf8');
-assert.match(quiz, /getScrollableNode/, 'web: kaydırılabilir DOM düğümü alınıyor');
-assert.match(quiz, /addEventListener\('wheel', onWheel, \{ passive: false \}\)/, 'fare tekerleği dinleniyor (preventDefault için passive:false)');
-assert.match(quiz, /node\.scrollLeft \+=/, 'dikey tekerlek yatay kaydırmaya çevriliyor');
-assert.match(quiz, /removeEventListener\('wheel', onWheel\)/, 'dinleyici temizleniyor');
-assert.match(quiz, /width: nav\.dot/, 'kutu genişliği şerit genişliğinden hesaplanıyor');
-assert.match(quiz, /onLayout=\{e => setNavWidth/, 'şerit genişliği ölçülüyor');
-console.log('✓ Numara şeridi: 20 numara sığar, fazlası tekerlekle kaydırılır');
+const strip = readFileSync('components/QuestionNavStrip.tsx', 'utf8');
+assert.match(quiz, /<QuestionNavStrip[\s\S]*onSelect=\{goToQuestion\}/, 'test ekranı numara şeridi bileşenini kullanıyor');
+assert.doesNotMatch(quiz, /addEventListener\('wheel'/, 'tekerlek mantığı tek yerde (bileşende)');
+assert.match(strip, /getScrollableNode/, 'web: kaydırılabilir DOM düğümü alınıyor');
+assert.match(strip, /const setScrollRef = useCallback\(/, 'dinleyici ref oluştuğu anda bağlanıyor (effect zamanlamasına bağlı değil)');
+assert.match(strip, /addEventListener\('wheel', onWheel, \{ passive: false \}\)/, 'fare tekerleği dinleniyor — tıklama gerekmez (passive:false → preventDefault)');
+assert.match(strip, /node\.scrollLeft = before \+ step/, 'dikey tekerlek yatay kaydırmaya çevriliyor');
+assert.match(strip, /if \(node\.scrollLeft !== before\) e\.preventDefault\(\)/, 'şerit uçtayken sayfa kaydırması kilitlenmiyor');
+assert.match(strip, /wheelCleanup\.current\?\.\(\)/, 'dinleyici temizleniyor');
+assert.match(strip, /horizontal\s+scrollEnabled=\{nav\.scrolls\}/, 'mobil: 20 üstünde parmakla sürükleyerek kaydırma açık');
+assert.match(strip, /width: nav\.dot/, 'kutu genişliği şerit genişliğinden hesaplanıyor');
+assert.match(strip, /onLayout=\{e => setWidth/, 'şerit genişliği ölçülüyor');
+console.log('✓ Numara şeridi: 20 numara sığar, fazlası tekerlek (tıklamadan) / sürükleme ile kaydırılır');
 
 /* ------------------------------------------------ (2) öncüller */
 const want = 'Bazı gelişmeler şunlardır:\n\nI. İlk para basılmıştır.\nII. İlk medrese açılmıştır.\nIII. Rumeli’ye geçilmiştir.\n\nYukarıdakilerden hangileri doğrudur?';

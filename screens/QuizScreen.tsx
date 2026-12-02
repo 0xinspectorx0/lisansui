@@ -19,7 +19,7 @@ import { useApp } from '../lib/AppContext';
 import { useAdmin } from '../lib/AdminContext';
 import { RootStackParamList } from '../lib/types';
 import { formatDuration, formatQuestionLayout } from '../lib/textUtils';
-import { navMetrics, navScrollX } from '../lib/quizNav';
+import { QuestionNavStrip } from '../components/QuestionNavStrip';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Quiz'>;
 
@@ -59,35 +59,9 @@ export const QuizScreen: React.FC<Props> = ({ route, navigation }) => {
   elapsedRef.current = elapsedSec;
   const finishedRef = useRef(false);
   const scrollRef = useRef<ScrollView>(null);
-  const navRef = useRef<ScrollView>(null);
-  const [navWidth, setNavWidth] = useState(0);
 
   const totalQuestions = session.questions.length;
   const currentQuestion = session.questions[currentIndex];
-  const nav = navMetrics(navWidth, totalQuestions);
-  const navScrolls = nav.scrolls;
-
-  // Web: fare tekerleği (dikey) yatay şeridi ileri/geri kaydırır.
-  useEffect(() => {
-    if (Platform.OS !== 'web' || !navScrolls) return;
-    const node: any = (navRef.current as any)?.getScrollableNode?.();
-    if (!node?.addEventListener) return;
-    const onWheel = (e: WheelEvent) => {
-      if (node.scrollWidth <= node.clientWidth) return;
-      const raw = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-      if (!raw) return;
-      e.preventDefault();
-      node.scrollLeft += e.deltaMode === 1 ? raw * 16 : raw;
-    };
-    node.addEventListener('wheel', onWheel, { passive: false });
-    return () => node.removeEventListener('wheel', onWheel);
-  }, [navScrolls, navWidth]);
-
-  // Geçerli soru şeritte görünür kalsın (20'den fazla soruda ortalanır).
-  useEffect(() => {
-    if (!navScrolls || !navWidth) return;
-    navRef.current?.scrollTo({ x: navScrollX(currentIndex, navMetrics(navWidth, totalQuestions), navWidth), animated: true });
-  }, [currentIndex, navScrolls, navWidth, totalQuestions]);
 
   const finishQuiz = useCallback(() => {
     if (finishedRef.current) return;
@@ -273,66 +247,14 @@ export const QuizScreen: React.FC<Props> = ({ route, navigation }) => {
         />
       </View>
 
-      {/* Compact Question Navigator Strip */}
-      <View
-        style={styles.navStripWrap}
-        onLayout={e => setNavWidth(e.nativeEvent.layout.width)}
-      >
-        <ScrollView
-          ref={navRef}
-          horizontal
-          showsHorizontalScrollIndicator={Platform.OS === 'web' && navScrolls}
-          scrollEnabled={navScrolls}
-          contentContainerStyle={[
-            styles.navStripContent,
-            { paddingHorizontal: nav.pad, gap: nav.gap },
-          ]}
-        >
-          {session.questions.map((q, idx) => {
-            const ans = answers[idx];
-            const isCurrent = idx === currentIndex;
-            const hasAns = ans !== undefined;
-            const right = hasAns && ans === q.answer;
-
-            let bg = colors.surfaceSecondary;
-            let txtColor = colors.textSecondary;
-            let border = colors.border;
-
-            if (isCurrent) {
-              border = colors.primary;
-              txtColor = colors.primary;
-              bg = colors.primarySoft;
-            } else if (hasAns) {
-              bg = right ? colors.successSoft : colors.dangerSoft;
-              border = right ? colors.success : colors.danger;
-              txtColor = right ? colors.success : colors.danger;
-            }
-
-            return (
-              <Pressable
-                key={`${q.id}_${idx}`}
-                onPress={() => goToQuestion(idx)}
-                hitSlop={{ top: 6, bottom: 6 }}
-                style={[
-                  styles.qDot,
-                  {
-                    width: nav.dot,
-                    backgroundColor: bg,
-                    borderColor: border,
-                  },
-                ]}
-              >
-                <Text
-                  numberOfLines={1}
-                  style={[styles.qDotText, { color: txtColor, fontSize: nav.font }]}
-                >
-                  {idx + 1}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      </View>
+      {/* Soru numarası şeridi: 20'ye kadar sığar; fazlası tekerlek / sürükleme ile kayar */}
+      <QuestionNavStrip
+        questions={session.questions}
+        answers={answers}
+        currentIndex={currentIndex}
+        onSelect={goToQuestion}
+        colors={colors}
+      />
 
       {/* Question & Options Scroll Area */}
       <ScrollView
@@ -687,23 +609,6 @@ const styles = StyleSheet.create({
   },
   progressLineFill: {
     height: '100%',
-  },
-  navStripWrap: {
-    paddingVertical: 8,
-  },
-  navStripContent: {
-    flexDirection: 'row',
-  },
-  qDot: {
-    height: 28,
-    borderRadius: 7,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  qDotText: {
-    fontSize: 12,
-    fontWeight: '700',
   },
   bodyContent: {
     paddingHorizontal: 16,
