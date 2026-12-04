@@ -24,7 +24,7 @@ import { useAdmin } from '../lib/AdminContext';
 import { MembershipPill } from '../components/membership/ui';
 import { useMembership } from '../lib/MembershipContext';
 import { tipsVisibleTo } from '../lib/tipAccess';
-import { tipDeckOf, tipKey, tipText } from '../lib/tipCourse';
+import { tipDeckOf, tipKey, tipText, tipTopicOf } from '../lib/tipCourse';
 import { useTipCourses } from '../lib/useTipCourses';
 import { useAdminAccess } from '../lib/AdminAccessContext';
 import {
@@ -191,6 +191,9 @@ export const HomeScreen: React.FC = () => {
   const currentTip = homeTips[tipIndex % Math.max(1, homeTips.length)] || '';
   const isCurrentTipSaved = !!savedTips[tipKey(currentTip)];
   const currentTipCourse = currentTip ? tipCourses.titleOf(tipDeckOf(currentTip, tipCourses.knownIds)) : '';
+  const currentTipTopic = currentTip
+    ? tipCourses.topicTitleOf(tipDeckOf(currentTip, tipCourses.knownIds), tipTopicOf(currentTip))
+    : null;
 
   const handleStartMixedExam = async () => {
     if (startingMixed) return;
@@ -646,6 +649,11 @@ export const HomeScreen: React.FC = () => {
               </Pressable>
             </View>
 
+            {!!currentTipTopic && (
+              <Text style={[styles.tipTopic, { color: colors.primary }]} numberOfLines={1} testID="home-tip-topic">
+                {currentTipTopic}
+              </Text>
+            )}
             <Text style={[styles.tipBody, { color: colors.text }]}>
               {tipText(currentTip)}
             </Text>
@@ -1150,6 +1158,11 @@ const styles = StyleSheet.create({
   tipAllText: {
     fontSize: 12,
     fontWeight: '700',
+  },
+  tipTopic: {
+    fontSize: 12,
+    fontWeight: '800',
+    marginBottom: 4,
   },
   tipBody: {
     fontSize: 14,

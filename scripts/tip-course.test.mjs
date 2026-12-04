@@ -16,8 +16,8 @@ const K = await import(`/tmp/tipCardBundle2.mjs?${Date.now()}`);
 const raw = 'Kurtuluş Savaşı’nın ilk cepheleri: Güney (Kilikya), Doğu, Sarıkamış';
 const enc = C.encodeTip('tarih', raw);
 assert.equal(enc, `[ders:tarih] ${raw}`);
-assert.deepEqual(C.decodeTip(enc), { courseId: 'tarih', text: raw });
-assert.deepEqual(C.decodeTip(raw), { courseId: null, text: raw }, 'etiketsiz eski madde');
+assert.deepEqual(C.decodeTip(enc), { courseId: 'tarih', topicId: null, text: raw });
+assert.deepEqual(C.decodeTip(raw), { courseId: null, topicId: null, text: raw }, 'etiketsiz eski madde');
 assert.equal(C.encodeTip('cografya', enc), `[ders:cografya] ${raw}`, 'ders değişince eski etiket atılır');
 assert.equal(C.encodeTip(null, enc), raw, 'ders kaldırılınca düz metin');
 assert.equal(C.encodeTip('tarih', '   '), '', 'boş metin');
@@ -26,6 +26,24 @@ assert.equal(C.tipKey(enc), C.tipKey(C.encodeTip('turkce', raw)), 'öğrendim an
 assert.equal(C.tipKey(enc), raw, 'eski (etiketsiz) işaretlerle aynı anahtar');
 assert.equal(C.maxTipTextLength('tarih'), 600 - '[ders:tarih] '.length);
 assert.equal(C.maxTipTextLength(null), 600);
+
+/* 1b) Konu etiketi: [ders:tarih|konu:<docId>] */
+const KASGARLI = "Kaşgarlı Mahmut (Divan-ı Lügati't-Türk) Türk adını nasıl karşılamıştır?\nCevap: Olgunluk çağı";
+const encT = C.encodeTip('tarih', KASGARLI, 'admin_mhx1k2');
+assert.equal(encT, `[ders:tarih|konu:admin_mhx1k2] ${KASGARLI}`);
+assert.deepEqual(C.decodeTip(encT), { courseId: 'tarih', topicId: 'admin_mhx1k2', text: KASGARLI });
+assert.equal(C.tipTopicOf(encT), 'admin_mhx1k2');
+assert.equal(C.tipCourseOf(encT), 'tarih');
+assert.equal(C.tipText(encT), KASGARLI, 'konu etiketi de görünmez');
+assert.equal(C.tipKey(encT), C.tipKey(C.encodeTip('tarih', KASGARLI)), 'öğrendim anahtarı konudan bağımsız');
+assert.equal(C.encodeTip('cografya', encT), `[ders:cografya] ${KASGARLI}`, 'ders değişince eski konu atılır');
+assert.equal(C.encodeTip('tarih', encT, 'islamiyet_oncesi_turk_tarihi'), `[ders:tarih|konu:islamiyet_oncesi_turk_tarihi] ${KASGARLI}`);
+assert.equal(C.encodeTip(null, KASGARLI, 'admin_x'), KASGARLI, 'ders yoksa konu yazılmaz');
+assert.equal(C.maxTipTextLength('tarih', 'admin_x'), 600 - '[ders:tarih|konu:admin_x] '.length);
+assert.equal(C.tipDeckOf(encT, ['tarih']), 'tarih', 'konulu kart dersinin destesinde');
+assert.deepEqual(K.parseTipCard(encT), { question: "Kaşgarlı Mahmut (Divan-ı Lügati't-Türk) Türk adını nasıl karşılamıştır?", answer: 'Olgunluk çağı' });
+// SQL betiğinin ürettiği etiket uygulamada çözülüyor.
+assert.equal(C.tipTopicOf('[ders:tarih|konu:islamiyet_oncesi_turk_tarihi] x'), 'islamiyet_oncesi_turk_tarihi');
 
 /* 2) Kart ayrıştırma etiketten etkilenmez (etiketteki “:” ayraç değildir) */
 assert.deepEqual(K.parseTipCard(enc), { question: 'Kurtuluş Savaşı’nın ilk cepheleri?', answer: 'Güney (Kilikya), Doğu, Sarıkamış' });
@@ -83,9 +101,22 @@ assert.match(home, /savedTips\[tipKey\(currentTip\)\]/);
 const admin = readFileSync('screens/AdminTipsScreen.tsx', 'utf8');
 assert.match(admin, /testID="admin-tip-course-filter"/, 'panelde ders süzgeci');
 assert.match(admin, /admin\.addTip\(encoded/, 'yeni madde derse bağlanır');
-assert.match(admin, /admin\.addTips\(bulkLines\.map\(l => encodeTip\(bulkCourse, l\)\)\)/, 'toplu ekleme');
+assert.match(admin, /admin\.addTips\(bulkLines\.map\(l => encodeTip\(bulkCourse, l, bulkTopic\)\)\)/, 'toplu ekleme ders + konuya bağlanır');
+assert.match(admin, /encodeTip\(draftCourse, draft, draftTopic\)/, 'yeni/düzenlenen kart konuya bağlanır');
+assert.match(admin, /'admin-tip-topic-picker'/, 'kart eklerken konu seçimi');
+assert.match(admin, /'admin-tip-bulk-topic'/, 'toplu eklemede konu seçimi');
+assert.match(admin, /disabled=\{!tipText\(draft\) \|\| !draftCourse \|\| draftNeedsTopic/, 'konusu olan derste konu zorunlu');
+assert.match(admin, /testID="admin-tip-topic-filter"/, 'panelde konu süzgeci');
+assert.match(admin, /'admin-tip-move-topic'/, 'konusuzları konuya taşıma');
+assert.match(screen, /topicLabel=\{topicLabelOf\(currentTip\)\}/, 'kartın üstünde konu');
+assert.match(screen, /testID="tip-list-topic"/, 'listede konu');
+assert.match(home, /testID="home-tip-topic"/, 'ana ekran kutusunda konu');
+assert.match(readFileSync('components/TipFlashcard.tsx', 'utf8'), /testID="tip-topic"/, 'kart bileşeni konuyu yazar');
+const sql = readFileSync('supabase/tips_set_topic.sql', 'utf8');
+assert.match(sql, /'\[ders:tarih\|konu:' \|\| v_doc \|\| '\] '/, 'SQL uygulamanın etiket biçimini yazar');
+assert.match(sql, /İslamiyet Öncesi Türk Tarihi/);
 assert.match(admin, /admin\.setTipsCourse\(/, 'ders seçilmemişleri taşıma');
 assert.match(admin, /admin\.swapTips\(index, filtered\[i - 1\]\.index\)/, 'ders içi sıralama');
 assert.match(readFileSync('components/TipFlashcard.tsx', 'utf8'), /\{tipText\(tip\)\}/, 'düz kartta etiket görünmez');
 
-console.log('✓ Hap bilgiler ders ders ayrı destede; karışık deste; misafire her dersten 3 kart; panelde ders yönetimi');
+console.log('✓ Hap bilgiler ders ders ayrı destede, kartta konu yazar; karışık deste; misafire her dersten 3 kart; panelde ders + konu yönetimi');

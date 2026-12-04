@@ -13,6 +13,7 @@ import {
   maxTipTextLength,
   tipDeckOf,
   tipText,
+  tipTopicOf,
 } from '../lib/tipCourse';
 import { useTipCourses } from '../lib/useTipCourses';
 import {
@@ -31,6 +32,9 @@ import {
 } from '../components/admin/ui';
 import { AdminGate } from '../components/admin/AdminGate';
 
+/** Ders süzgecinde “konu seçilmemiş” seçeneği. */
+const NO_TOPIC = '__konusuz__';
+
 /** Hap bilgi yazım taslağı (formlarda örnek olarak gösterilir). */
 const TIP_TEMPLATE =
   "Kaşgarlı Mahmut (Divan-ı Lügati't-Türk) Türk adını nasıl karşılamıştır?\nCevap: Olgunluk çağı";
@@ -41,49 +45,93 @@ export const AdminTipsScreen: React.FC = () => {
   const tips = admin.tips;
   const overridden = getTipsOverride() !== null;
 
-  const { courses, knownIds, titleOf } = useTipCourses();
+  const { courses, knownIds, titleOf, topicsOf, topicTitleOf } = useTipCourses();
 
   const [search, setSearch] = useState('');
   /** 'all' | ders id | GENERAL_DECK (ders seçilmemiş) */
-  const [courseFilter, setCourseFilter] = useState<string>('all');
+  const [courseFilter, setCourseFilterRaw] = useState<string>('all');
+  /** Ders seçiliyken: 'all' | konu docId | NO_TOPIC (konu seçilmemiş) */
+  const [topicFilter, setTopicFilter] = useState<string>('all');
+  const setCourseFilter = (id: string) => {
+    setCourseFilterRaw(id);
+    setTopicFilter('all');
+  };
   const [sheet, setSheet] = useState<{ mode: 'add' | 'edit'; index: number } | null>(null);
   const [draft, setDraft] = useState('');
-  const [draftCourse, setDraftCourse] = useState<string | null>(null);
+  const [draftCourse, setDraftCourseRaw] = useState<string | null>(null);
+  const [draftTopic, setDraftTopic] = useState<string | null>(null);
+  /** Ders değişince konu sıfırlanır (konu derse aittir). */
+  const setDraftCourse = (id: string | null) => {
+    setDraftCourseRaw(id);
+    setDraftTopic(t => (id === draftCourse ? t : null));
+  };
   const preview = useMemo(() => parseTipCard(draft), [draft]);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkText, setBulkText] = useState('');
-  const [bulkCourse, setBulkCourse] = useState<string | null>(null);
+  const [bulkCourse, setBulkCourseRaw] = useState<string | null>(null);
+  const [bulkTopic, setBulkTopic] = useState<string | null>(null);
+  const setBulkCourse = (id: string | null) => {
+    setBulkCourseRaw(id);
+    setBulkTopic(t => (id === bulkCourse ? t : null));
+  };
   const [moveOpen, setMoveOpen] = useState(false);
+  const [moveTopicOpen, setMoveTopicOpen] = useState(false);
   const [confirm, setConfirm] = useState<{ type: 'delete' | 'restore'; index: number } | null>(
     null
   );
 
   // Her madde gerçek (liste) indeksiyle; süzgeç ve arama bu listeyi daraltır.
+  // Konusu silinmiş / başka derse ait maddeler “konu seçilmemiş” sayılır.
   const indexed = useMemo(
-    () => tips.map((raw, index) => ({ raw, index, deck: tipDeckOf(raw, knownIds), text: tipText(raw) })),
-    [tips, knownIds]
+    () =>
+      tips.map((raw, index) => {
+        const deck = tipDeckOf(raw, knownIds);
+        const topicId = tipTopicOf(raw);
+        const topicName = deck === GENERAL_DECK ? null : topicTitleOf(deck, topicId);
+        return { raw, index, deck, topic: topicName ? topicId : null, topicName, text: tipText(raw) };
+      }),
+    // topicTitleOf canlı konu listesini okur; konu eklenince/silinince tips de yeniden çizilir.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tips, knownIds, topicTitleOf, admin.state]
   );
   const deckCount = (key: string) => indexed.filter(t => t.deck === key).length;
   const generalCount = deckCount(GENERAL_DECK);
+
+  const courseSelected = courseFilter !== 'all' && courseFilter !== GENERAL_DECK;
+  const filterTopics = courseSelected ? topicsOf(courseFilter) : [];
+  const inCourse = courseSelected ? indexed.filter(t => t.deck === courseFilter) : [];
+  const topicCount = (id: string | null) => inCourse.filter(t => t.topic === id).length;
+  const noTopicCount = topicCount(null);
 
   const q = search.trim().toLocaleLowerCase('tr-TR');
   const filtered = indexed.filter(
     t =>
       (courseFilter === 'all' || t.deck === courseFilter) &&
-      (!q || t.text.toLocaleLowerCase('tr-TR').includes(q))
+      (!courseSelected ||
+        topicFilter === 'all' ||
+        (topicFilter === NO_TOPIC ? t.topic === null : t.topic === topicFilter)) &&
+      (!q || t.text.toLocaleLowerCase('tr-TR').includes(q) || (t.topicName ?? '').toLocaleLowerCase('tr-TR').includes(q))
   );
 
   /** Yeni maddenin varsayılan dersi: seçili ders, yoksa ilk ders. */
-  const defaultCourse = () =>
-    courseFilter !== 'all' && courseFilter !== GENERAL_DECK ? courseFilter : courses[0]?.id ?? null;
+  const defaultCourse = () => (courseSelected ? courseFilter : courses[0]?.id ?? null);
+  /** Yeni maddenin varsayılan konusu: süzgeçte seçili konu, yoksa seçim beklenir. */
+  const defaultTopic = () =>
+    courseSelected && topicFilter !== 'all' && topicFilter !== NO_TOPIC ? topicFilter : null;
 
-  const draftLimit = maxTipTextLength(draftCourse);
-  const draftTooLong = encodeTip(draftCourse, draft).length > TIP_MAX_LENGTH;
+  const draftTopics = topicsOf(draftCourse);
+  const bulkTopics = topicsOf(bulkCourse);
+  /** Dersin konusu varsa konu seçmek zorunlu. */
+  const draftNeedsTopic = draftTopics.length > 0 && !draftTopic;
+  const bulkNeedsTopic = bulkTopics.length > 0 && !bulkTopic;
+
+  const draftLimit = maxTipTextLength(draftCourse, draftTopic);
+  const draftTooLong = encodeTip(draftCourse, draft, draftTopic).length > TIP_MAX_LENGTH;
 
   // Toplu ekleme: her kart soru satırı + “Cevap:” satırı; kart “Cevap:” satırında biter.
   const bulk = useMemo(() => splitTipBlocks(bulkText), [bulkText]);
   const bulkLines = bulk.items;
-  const bulkTooLong = bulkLines.filter(l => encodeTip(bulkCourse, l).length > TIP_MAX_LENGTH);
+  const bulkTooLong = bulkLines.filter(l => encodeTip(bulkCourse, l, bulkTopic).length > TIP_MAX_LENGTH);
   const bulkPlain = bulkLines.filter(l => !parseTipCard(l)).length;
 
   const coursePicker = (value: string | null, onChange: (id: string) => void, testID: string) => (
@@ -98,6 +146,30 @@ export const AdminTipsScreen: React.FC = () => {
       ))}
     </View>
   );
+
+  const topicPicker = (
+    courseId: string | null,
+    value: string | null,
+    onChange: (id: string) => void,
+    testID: string
+  ) => {
+    const list = topicsOf(courseId);
+    if (!courseId) return null;
+    if (!list.length) {
+      return (
+        <Text style={{ fontSize: 12, color: colors.textMuted, lineHeight: 17, marginBottom: 8 }} testID={testID}>
+          Bu derste henüz konu yok — kart konusuz eklenir. Konuları “Konular” ekranından ekleyebilirsin.
+        </Text>
+      );
+    }
+    return (
+      <View style={styles.pickerRow} testID={testID}>
+        {list.map(t => (
+          <AdminChip key={t.docId} label={t.name} active={value === t.docId} onPress={() => onChange(t.docId)} />
+        ))}
+      </View>
+    );
+  };
 
   return (
     <AdminScaffold
@@ -149,6 +221,42 @@ export const AdminTipsScreen: React.FC = () => {
           )}
         </View>
 
+        {courseSelected && (filterTopics.length > 0 || noTopicCount > 0) && (
+          <View style={styles.pickerRow} testID="admin-tip-topic-filter">
+            <AdminChip
+              label={`Tüm konular (${inCourse.length})`}
+              active={topicFilter === 'all'}
+              onPress={() => setTopicFilter('all')}
+            />
+            {filterTopics.map(t => (
+              <AdminChip
+                key={t.docId}
+                label={`${t.name} (${topicCount(t.docId)})`}
+                active={topicFilter === t.docId}
+                onPress={() => setTopicFilter(t.docId)}
+              />
+            ))}
+            {noTopicCount > 0 && (
+              <AdminChip
+                label={`Konu seçilmemiş (${noTopicCount})`}
+                tone="warning"
+                active={topicFilter === NO_TOPIC}
+                onPress={() => setTopicFilter(NO_TOPIC)}
+              />
+            )}
+          </View>
+        )}
+
+        {courseSelected && noTopicCount > 0 && filterTopics.length > 0 && topicFilter !== NO_TOPIC && (
+          <AdminRow
+            icon="pricetag-outline"
+            iconColor={colors.warning}
+            title={`${noTopicCount} kartın konusu seçilmemiş`}
+            subtitle="Kartın üstünde konu yazmaz. Konuya taşımak için dokun."
+            onPress={() => setTopicFilter(NO_TOPIC)}
+          />
+        )}
+
         {generalCount > 0 && courseFilter !== GENERAL_DECK && (
           <AdminRow
             icon="alert-circle-outline"
@@ -166,7 +274,8 @@ export const AdminTipsScreen: React.FC = () => {
             icon="add"
             onPress={() => {
               setDraft('');
-              setDraftCourse(defaultCourse());
+              setDraftCourseRaw(defaultCourse());
+              setDraftTopic(defaultTopic());
               setSheet({ mode: 'add', index: -1 });
             }}
           />
@@ -177,7 +286,8 @@ export const AdminTipsScreen: React.FC = () => {
             icon="arrow-up-circle-outline"
             onPress={() => {
               setDraft('');
-              setDraftCourse(defaultCourse());
+              setDraftCourseRaw(defaultCourse());
+              setDraftTopic(defaultTopic());
               setSheet({ mode: 'add', index: 0 });
             }}
           />
@@ -188,7 +298,8 @@ export const AdminTipsScreen: React.FC = () => {
             icon="documents-outline"
             onPress={() => {
               setBulkText('');
-              setBulkCourse(defaultCourse());
+              setBulkCourseRaw(defaultCourse());
+              setBulkTopic(defaultTopic());
               setBulkOpen(true);
             }}
           />
@@ -199,6 +310,15 @@ export const AdminTipsScreen: React.FC = () => {
               label="Hepsini bir derse taşı"
               icon="swap-horizontal-outline"
               onPress={() => setMoveOpen(true)}
+            />
+          )}
+          {courseSelected && topicFilter === NO_TOPIC && noTopicCount > 0 && filterTopics.length > 0 && (
+            <AdminButton
+              small
+              tone="success"
+              label="Hepsini bir konuya taşı"
+              icon="pricetag-outline"
+              onPress={() => setMoveTopicOpen(true)}
             />
           )}
         </View>
@@ -225,12 +345,13 @@ export const AdminTipsScreen: React.FC = () => {
             />
             <AdminCard pad={4}>
               {filtered.map((tip, i) => {
-                const { index, raw, deck, text } = tip;
+                const { index, raw, deck, text, topic, topicName } = tip;
                 const card = parseTipCard(raw);
                 const courseName = deck === GENERAL_DECK ? 'Ders seçilmemiş' : titleOf(deck);
                 const openEdit = () => {
                   setDraft(text);
-                  setDraftCourse(deck === GENERAL_DECK ? null : deck);
+                  setDraftCourseRaw(deck === GENERAL_DECK ? null : deck);
+                  setDraftTopic(topic);
                   setSheet({ mode: 'edit', index });
                 };
                 return (
@@ -241,7 +362,11 @@ export const AdminTipsScreen: React.FC = () => {
                     iconColor={deck === GENERAL_DECK ? colors.warning : undefined}
                     title={`${i + 1}. ${card ? card.question : text}`}
                     subtitle={
-                      [card ? `Cevap: ${card.answer.replace(/\s*\n\s*/g, ' ')}` : '', courseFilter === 'all' ? courseName : '']
+                      [
+                        card ? `Cevap: ${card.answer.replace(/\s*\n\s*/g, ' ')}` : '',
+                        courseFilter === 'all' ? courseName : '',
+                        deck === GENERAL_DECK ? '' : topicName ?? 'Konu seçilmemiş',
+                      ]
                         .filter(Boolean)
                         .join(' • ') || undefined
                     }
@@ -306,9 +431,9 @@ export const AdminTipsScreen: React.FC = () => {
             <AdminButton
               label="Kaydet"
               icon="checkmark"
-              disabled={!tipText(draft) || !draftCourse || draftTooLong}
+              disabled={!tipText(draft) || !draftCourse || draftNeedsTopic || draftTooLong}
               onPress={() => {
-                const encoded = encodeTip(draftCourse, draft);
+                const encoded = encodeTip(draftCourse, draft, draftTopic);
                 if (sheet?.mode === 'add') admin.addTip(encoded, sheet.index === 0 ? 0 : undefined);
                 else if (sheet) admin.updateTip(sheet.index, encoded);
                 setSheet(null);
@@ -323,6 +448,13 @@ export const AdminTipsScreen: React.FC = () => {
           hint={draftCourse ? undefined : 'Kartın görüneceği dersi seç.'}
         />
         {coursePicker(draftCourse, setDraftCourse, 'admin-tip-course-picker')}
+        {draftCourse && (
+          <AdminSectionTitle
+            label="Konu"
+            hint={draftNeedsTopic ? 'Kartın üstünde yazacak konuyu seç.' : undefined}
+          />
+        )}
+        {topicPicker(draftCourse, draftTopic, setDraftTopic, 'admin-tip-topic-picker')}
         <AdminField
           label="Metin"
           value={draft}
@@ -373,7 +505,7 @@ export const AdminTipsScreen: React.FC = () => {
           <Ionicons name="information-circle" size={14} color={colors.textMuted} />
           <Text style={{ fontSize: 11.5, color: colors.textMuted, flex: 1, lineHeight: 16 }}>
             Öğrencilerin “öğrendim / kaydettim” işaretleri metne bağlıdır; metni değiştirmek
-            işaretleri sıfırlar, dersi değiştirmek sıfırlamaz.
+            işaretleri sıfırlar, dersi ya da konuyu değiştirmek sıfırlamaz.
           </Text>
         </View>
       </AdminSheet>
@@ -388,11 +520,14 @@ export const AdminTipsScreen: React.FC = () => {
             <AdminButton
               label={bulkLines.length ? `${bulkLines.length} madde ekle` : 'Ekle'}
               icon="checkmark"
-              disabled={!bulkCourse || bulkLines.length === 0 || bulkTooLong.length > 0}
+              disabled={!bulkCourse || bulkNeedsTopic || bulkLines.length === 0 || bulkTooLong.length > 0}
               onPress={() => {
-                admin.addTips(bulkLines.map(l => encodeTip(bulkCourse, l)));
+                admin.addTips(bulkLines.map(l => encodeTip(bulkCourse, l, bulkTopic)));
                 setBulkOpen(false);
-                if (bulkCourse) setCourseFilter(bulkCourse);
+                if (bulkCourse) {
+                  setCourseFilterRaw(bulkCourse);
+                  setTopicFilter(bulkTopic ?? 'all');
+                }
               }}
               flex
             />
@@ -401,6 +536,10 @@ export const AdminTipsScreen: React.FC = () => {
       >
         <AdminSectionTitle label="Ders" />
         {coursePicker(bulkCourse, setBulkCourse, 'admin-tip-bulk-course')}
+        {bulkCourse && (
+          <AdminSectionTitle label="Konu" hint={bulkNeedsTopic ? 'Kartların konusunu seç.' : undefined} />
+        )}
+        {topicPicker(bulkCourse, bulkTopic, setBulkTopic, 'admin-tip-bulk-topic')}
         <AdminField
           label="Kartlar (soru + “Cevap:” satırı)"
           value={bulkText}
@@ -415,7 +554,9 @@ export const AdminTipsScreen: React.FC = () => {
         >
           {bulkTooLong.length
             ? `${bulkTooLong.length} kart çok uzun — kısaltmadan eklenemez.`
-            : `${bulkLines.length} kart${bulkCourse ? ` • ${titleOf(bulkCourse)}` : ''}`}
+            : `${bulkLines.length} kart${bulkCourse ? ` • ${titleOf(bulkCourse)}` : ''}${
+                bulkCourse && bulkTopic ? ` • ${topicTitleOf(bulkCourse, bulkTopic) ?? ''}` : ''
+              }`}
         </Text>
         {(bulkPlain > 0 || bulk.orphans.length > 0) && (
           <Text
@@ -432,6 +573,33 @@ export const AdminTipsScreen: React.FC = () => {
               .join(' ')}
           </Text>
         )}
+      </AdminSheet>
+
+      <AdminSheet
+        visible={moveTopicOpen}
+        title="Konusu seçilmemiş kartları taşı"
+        onClose={() => setMoveTopicOpen(false)}
+        footer={<AdminButton label="Vazgeç" tone="neutral" onPress={() => setMoveTopicOpen(false)} flex />}
+      >
+        <Text style={{ fontSize: 12.5, color: colors.textSecondary, lineHeight: 18, marginBottom: 10 }}>
+          {courseSelected ? titleOf(courseFilter) : ''} dersindeki {noTopicCount} kart seçtiğin konuya taşınır.
+          Öğrencilerin işaretleri korunur.
+        </Text>
+        {courseSelected &&
+          topicPicker(
+            courseFilter,
+            null,
+            id => {
+              admin.setTipsCourse(
+                inCourse.filter(t => t.topic === null).map(t => t.index),
+                courseFilter,
+                id
+              );
+              setMoveTopicOpen(false);
+              setTopicFilter(id);
+            },
+            'admin-tip-move-topic'
+          )}
       </AdminSheet>
 
       <AdminSheet

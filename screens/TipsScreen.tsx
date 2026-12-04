@@ -30,6 +30,7 @@ import {
   tipDeckOf,
   tipKey,
   tipText,
+  tipTopicOf,
 } from '../lib/tipCourse';
 import { useTipCourses } from '../lib/useTipCourses';
 
@@ -52,7 +53,7 @@ export const TipsScreen: React.FC = () => {
     refreshTips,
   } = useApp();
 
-  const { courses, knownIds, hiddenIds, titleOf } = useTipCourses();
+  const { courses, knownIds, hiddenIds, titleOf, topicTitleOf } = useTipCourses();
 
   // Her dersin kartları ayrı destede. Üye olmayanlar her desteden yalnız ilk
   // GUEST_TIP_LIMIT kartı görür.
@@ -122,6 +123,8 @@ export const TipsScreen: React.FC = () => {
     AsyncStorage.setItem(DECK_STORAGE_KEY, key).catch(() => {});
   };
   const courseLabelOf = (tip: string) => titleOf(tipDeckOf(tip, knownIds));
+  /** Kartın konusunun adı (konusu yoksa null). */
+  const topicLabelOf = (tip: string) => topicTitleOf(tipDeckOf(tip, knownIds), tipTopicOf(tip));
 
   const learnedCount = useMemo(
     () => dailyTips.filter(t => !!learnedTips[tipKey(t)]).length,
@@ -418,6 +421,7 @@ export const TipsScreen: React.FC = () => {
                 tip={currentTip}
                 indexLabel={`${isMixed ? '' : 'BİLGİ '}${cardIndex + 1} / ${filteredTips.length}`}
                 courseLabel={isMixed ? courseLabelOf(currentTip) : undefined}
+                topicLabel={topicLabelOf(currentTip)}
                 saved={!!savedTips[tipKey(currentTip)]}
                 learned={!!learnedTips[tipKey(currentTip)]}
                 colors={colors}
@@ -552,9 +556,12 @@ export const TipsScreen: React.FC = () => {
                   {(() => {
                     const card = parseTipCard(item);
                     const fade = { opacity: isLearned ? 0.65 : 1 };
-                    const courseTag = isMixed ? (
-                      <Text style={[styles.listItemCourse, { color: colors.primary }]}>
-                        {courseLabelOf(item).toLocaleUpperCase('tr-TR')}
+                    const tagText = [isMixed ? courseLabelOf(item) : '', topicLabelOf(item) ?? '']
+                      .filter(Boolean)
+                      .join(' • ');
+                    const courseTag = tagText ? (
+                      <Text style={[styles.listItemCourse, { color: colors.primary }]} testID="tip-list-topic">
+                        {tagText.toLocaleUpperCase('tr-TR')}
                       </Text>
                     ) : null;
                     if (!card) {

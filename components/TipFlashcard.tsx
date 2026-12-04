@@ -11,6 +11,8 @@ interface Props {
   indexLabel: string;
   /** Kartın dersi (karışık destede her kartta gösterilir). */
   courseLabel?: string;
+  /** Kartın konusu (her kartın üstünde yazılır). */
+  topicLabel?: string | null;
   saved: boolean;
   learned: boolean;
   colors: ThemeColors;
@@ -29,6 +31,7 @@ export const TipFlashcard: React.FC<Props> = ({
   tip,
   indexLabel,
   courseLabel,
+  topicLabel,
   saved,
   learned,
   colors,
@@ -158,6 +161,15 @@ export const TipFlashcard: React.FC<Props> = ({
         </Pressable>
       </View>
 
+      {!!topicLabel && (
+        <View style={styles.topicRow} testID="tip-topic">
+          <Ionicons name="pricetag-outline" size={13} color={colors.primary} />
+          <Text style={[styles.topicText, { color: colors.primary }]} numberOfLines={2}>
+            {topicLabel}
+          </Text>
+        </View>
+      )}
+
       {!card ? (
         <View style={styles.center}>
           <Text style={[styles.mainText, { color: colors.text }]} testID="tip-plain-text">
@@ -271,6 +283,18 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     fontWeight: '900',
     letterSpacing: 0.8,
+  },
+  topicRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 12,
+  },
+  topicText: {
+    flexShrink: 1,
+    fontSize: 12.5,
+    fontWeight: '800',
+    letterSpacing: 0.1,
   },
   bookmarkCircle: {
     width: 38,
