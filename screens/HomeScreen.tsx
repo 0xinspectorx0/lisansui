@@ -24,6 +24,8 @@ import { useAdmin } from '../lib/AdminContext';
 import { MembershipPill } from '../components/membership/ui';
 import { useMembership } from '../lib/MembershipContext';
 import { tipsVisibleTo } from '../lib/tipAccess';
+import { tipDeckOf, tipKey, tipText } from '../lib/tipCourse';
+import { useTipCourses } from '../lib/useTipCourses';
 import { useAdminAccess } from '../lib/AdminAccessContext';
 import {
   CourseId,
@@ -61,10 +63,15 @@ export const HomeScreen: React.FC = () => {
   const membership = useMembership();
   const { allowed: isAdmin } = useAdminAccess();
 
-  // Üye olmayanlar ana ekrandaki hap bilgi kutusunda da yalnız ilk 3 kartı görür.
+  // Üye olmayanlar ana ekrandaki hap bilgi kutusunda da her dersten yalnız ilk 3
+  // kartı görür; gizli derslerin kartları gösterilmez.
+  const tipCourses = useTipCourses();
   const homeTips = useMemo(
-    () => tipsVisibleTo(dailyTips, membership.signedIn),
-    [dailyTips, membership.signedIn]
+    () =>
+      tipsVisibleTo(dailyTips, membership.signedIn).filter(
+        t => !tipCourses.hiddenIds.includes(tipDeckOf(t, tipCourses.knownIds))
+      ),
+    [dailyTips, membership.signedIn, tipCourses]
   );
   const [tipIndex, setTipIndex] = useState<number>(() =>
     dailyTips.length > 0 ? Math.floor(Math.random() * dailyTips.length) : 0
@@ -182,7 +189,8 @@ export const HomeScreen: React.FC = () => {
   }, [admin.hiddenCourses, catalog, membership]);
 
   const currentTip = homeTips[tipIndex % Math.max(1, homeTips.length)] || '';
-  const isCurrentTipSaved = !!savedTips[currentTip];
+  const isCurrentTipSaved = !!savedTips[tipKey(currentTip)];
+  const currentTipCourse = currentTip ? tipCourses.titleOf(tipDeckOf(currentTip, tipCourses.knownIds)) : '';
 
   const handleStartMixedExam = async () => {
     if (startingMixed) return;
@@ -621,8 +629,8 @@ export const HomeScreen: React.FC = () => {
                 <Text style={[styles.tipHeaderLabel, { color: colors.text }]}>
                   Hap Bilgi
                 </Text>
-                <Text style={[styles.tipCounter, { color: colors.textMuted }]}>
-                  {(tipIndex % homeTips.length) + 1}/{homeTips.length}
+                <Text style={[styles.tipCounter, { color: colors.textMuted }]} numberOfLines={1}>
+                  {(tipIndex % homeTips.length) + 1}/{homeTips.length} • {currentTipCourse}
                 </Text>
               </View>
 
@@ -639,12 +647,12 @@ export const HomeScreen: React.FC = () => {
             </View>
 
             <Text style={[styles.tipBody, { color: colors.text }]}>
-              {currentTip}
+              {tipText(currentTip)}
             </Text>
 
             <View style={styles.tipActions}>
               <Pressable
-                onPress={() => toggleTipSaved(currentTip)}
+                onPress={() => toggleTipSaved(tipKey(currentTip))}
                 style={[
                   styles.tipMiniBtn,
                   {
@@ -1122,6 +1130,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    flexShrink: 1,
+    minWidth: 0,
   },
   tipHeaderLabel: {
     fontSize: 14,
@@ -1130,6 +1140,7 @@ const styles = StyleSheet.create({
   tipCounter: {
     fontSize: 12,
     fontWeight: '600',
+    flexShrink: 1,
   },
   tipAllBtn: {
     flexDirection: 'row',

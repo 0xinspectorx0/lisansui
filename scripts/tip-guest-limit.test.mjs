@@ -1,4 +1,4 @@
-// Üye olmayanlar hap bilgide yalnız 3 kart görür (Hap Bilgiler sekmesi + ana ekran kutusu).
+// Üye olmayanlar hap bilgide her desteden (ders) yalnız 3 kart görür (Hap Bilgiler sekmesi + ana ekran kutusu).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -27,4 +27,4 @@ const home = readFileSync('screens/HomeScreen.tsx', 'utf8');
 assert.match(home, /tipsVisibleTo\(dailyTips, membership\.signedIn\)/);
 assert.match(home, /const currentTip = homeTips\[/, 'ana ekran kutusu kısıtlı listeden');
 
-console.log('✓ Üye olmayanlar hap bilgide yalnız 3 kart görür; üyeler tümünü');
+console.log('✓ Üye olmayanlar hap bilgide her desteden yalnız 3 kart görür; üyeler tümünü');

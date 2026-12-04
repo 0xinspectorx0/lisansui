@@ -4,10 +4,13 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 
 import type { ThemeColors } from '../lib/theme';
 import { parseTipCard } from '../lib/tipCard';
+import { tipText } from '../lib/tipCourse';
 
 interface Props {
   tip: string;
   indexLabel: string;
+  /** Kartın dersi (karışık destede her kartta gösterilir). */
+  courseLabel?: string;
   saved: boolean;
   learned: boolean;
   colors: ThemeColors;
@@ -25,6 +28,7 @@ const HALF_FLIP_MS = 150;
 export const TipFlashcard: React.FC<Props> = ({
   tip,
   indexLabel,
+  courseLabel,
   saved,
   learned,
   colors,
@@ -108,6 +112,16 @@ export const TipFlashcard: React.FC<Props> = ({
           <View style={[styles.indexPill, { backgroundColor: colors.primarySoft }]}>
             <Text style={[styles.indexPillText, { color: colors.primary }]}>{indexLabel}</Text>
           </View>
+          {!!courseLabel && (
+            <View
+              testID="tip-course-pill"
+              style={[styles.sidePill, { backgroundColor: colors.surfaceSecondary }]}
+            >
+              <Text style={[styles.sidePillText, { color: colors.textSecondary }]}>
+                {courseLabel.toLocaleUpperCase('tr-TR')}
+              </Text>
+            </View>
+          )}
           {card && (
             <View
               style={[
@@ -147,7 +161,7 @@ export const TipFlashcard: React.FC<Props> = ({
       {!card ? (
         <View style={styles.center}>
           <Text style={[styles.mainText, { color: colors.text }]} testID="tip-plain-text">
-            {tip}
+            {tipText(tip)}
           </Text>
           <View style={styles.learnedWrap}>{learnedButton}</View>
         </View>

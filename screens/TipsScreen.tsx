@@ -20,8 +20,21 @@ import { useApp } from '../lib/AppContext';
 import { TipFlashcard } from '../components/TipFlashcard';
 import { parseTipCard } from '../lib/tipCard';
 import { useMembership } from '../lib/MembershipContext';
-import { GUEST_TIP_LIMIT, hiddenTipCount, tipsVisibleTo } from '../lib/tipAccess';
+import { GUEST_TIP_LIMIT, tipsVisibleTo } from '../lib/tipAccess';
 import { useNavigation } from '@react-navigation/native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  MIXED_DECK,
+  buildTipDecks,
+  shuffleTips,
+  tipDeckOf,
+  tipKey,
+  tipText,
+} from '../lib/tipCourse';
+import { useTipCourses } from '../lib/useTipCourses';
+
+/** Son seçilen deste (ders ya da karışık) cihazda hatırlanır. */
+const DECK_STORAGE_KEY = '@kpss_tip_deck_v1';
 
 type ViewMode = 'card' | 'list';
 type TipFilter = 'all' | 'unlearned' | 'saved';
@@ -39,9 +52,60 @@ export const TipsScreen: React.FC = () => {
     refreshTips,
   } = useApp();
 
-  // Üye olmayanlar yalnız ilk GUEST_TIP_LIMIT kartı görür.
-  const dailyTips = useMemo(() => tipsVisibleTo(allTips, signedIn), [allTips, signedIn]);
-  const lockedCount = hiddenTipCount(allTips, signedIn);
+  const { courses, knownIds, hiddenIds, titleOf } = useTipCourses();
+
+  // Her dersin kartları ayrı destede. Üye olmayanlar her desteden yalnız ilk
+  // GUEST_TIP_LIMIT kartı görür.
+  const fullDecks = useMemo(
+    () => buildTipDecks(allTips, courses, knownIds, hiddenIds),
+    [allTips, courses, knownIds, hiddenIds]
+  );
+  const decks = useMemo(
+    () => buildTipDecks(tipsVisibleTo(allTips, signedIn), courses, knownIds, hiddenIds),
+    [allTips, signedIn, courses, knownIds, hiddenIds]
+  );
+
+  const [deckChoice, setDeckChoice] = useState<string | null>(null);
+  useEffect(() => {
+    AsyncStorage.getItem(DECK_STORAGE_KEY)
+      .then(v => {
+        if (v) setDeckChoice(prev => prev ?? v);
+      })
+      .catch(() => {});
+  }, []);
+  // Seçim yoksa (ya da seçilen dersin kartı kalmadıysa) ilk ders açılır.
+  const activeDeck =
+    deckChoice === MIXED_DECK && decks.length > 0
+      ? MIXED_DECK
+      : decks.some(d => d.key === deckChoice)
+      ? (deckChoice as string)
+      : decks[0]?.key ?? null;
+  const isMixed = activeDeck === MIXED_DECK;
+
+  // Karışık deste: tüm derslerin kartları tarafsız karıştırılır. Sıra ayrı
+  // tutulur; bulut yenilemesi ya da yeniden çizim sırayı bozmaz, yalnız
+  // kullanıcı “Yeniden karıştır” deyince yeni sıra gelir.
+  const mixPool = useMemo(() => decks.flatMap(d => d.tips), [decks]);
+  const [mixOrder, setMixOrder] = useState<string[]>([]);
+  const reshuffle = () => setMixOrder(shuffleTips(mixPool));
+  useEffect(() => {
+    if (isMixed && mixOrder.length === 0 && mixPool.length > 0) setMixOrder(shuffleTips(mixPool));
+  }, [isMixed, mixOrder.length, mixPool]);
+  const dailyTips = useMemo(() => {
+    if (!isMixed) return decks.find(d => d.key === activeDeck)?.tips ?? [];
+    const rank = new Map(mixOrder.map((t, i) => [t, i] as const));
+    const known = mixPool.filter(t => rank.has(t)).sort((x, y) => rank.get(x)! - rank.get(y)!);
+    // Sonradan eklenen kartlar sona gelir; silinenler düşer.
+    return [...known, ...mixPool.filter(t => !rank.has(t))];
+  }, [decks, activeDeck, isMixed, mixOrder, mixPool]);
+
+  const totalTips = fullDecks.reduce((n, d) => n + d.tips.length, 0);
+  const lockedCount = signedIn
+    ? 0
+    : isMixed
+    ? totalTips - decks.reduce((n, d) => n + d.tips.length, 0)
+    : (fullDecks.find(d => d.key === activeDeck)?.tips.length ?? 0) - dailyTips.length;
+  const activeTitle = isMixed ? 'Karışık' : activeDeck ? titleOf(activeDeck) : '';
   const goSignUp = () => navigation.navigate('Auth', { mode: 'uye-ol' });
   const goSignIn = () => navigation.navigate('Auth', { mode: 'giris' });
 
@@ -51,22 +115,30 @@ export const TipsScreen: React.FC = () => {
   const [cardIndex, setCardIndex] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
 
+  const selectDeck = (key: string) => {
+    if (key === MIXED_DECK) reshuffle();
+    setDeckChoice(key);
+    setCardIndex(0);
+    AsyncStorage.setItem(DECK_STORAGE_KEY, key).catch(() => {});
+  };
+  const courseLabelOf = (tip: string) => titleOf(tipDeckOf(tip, knownIds));
+
   const learnedCount = useMemo(
-    () => dailyTips.filter(t => !!learnedTips[t]).length,
+    () => dailyTips.filter(t => !!learnedTips[tipKey(t)]).length,
     [dailyTips, learnedTips]
   );
 
   const savedCount = useMemo(
-    () => dailyTips.filter(t => !!savedTips[t]).length,
+    () => dailyTips.filter(t => !!savedTips[tipKey(t)]).length,
     [dailyTips, savedTips]
   );
 
   const filteredTips = useMemo(() => {
     const q = search.trim().toLocaleLowerCase('tr-TR');
     return dailyTips.filter(tip => {
-      if (filter === 'unlearned' && learnedTips[tip]) return false;
-      if (filter === 'saved' && !savedTips[tip]) return false;
-      if (viewMode === 'list' && q && !tip.toLocaleLowerCase('tr-TR').includes(q)) {
+      if (filter === 'unlearned' && learnedTips[tipKey(tip)]) return false;
+      if (filter === 'saved' && !savedTips[tipKey(tip)]) return false;
+      if (viewMode === 'list' && q && !tipText(tip).toLocaleLowerCase('tr-TR').includes(q)) {
         return false;
       }
       return true;
@@ -97,8 +169,8 @@ export const TipsScreen: React.FC = () => {
     if (Platform.OS !== 'web') {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     }
-    const wasLearned = !!learnedTips[tip];
-    toggleTipLearned(tip);
+    const wasLearned = !!learnedTips[tipKey(tip)];
+    toggleTipLearned(tipKey(tip));
     if (!wasLearned && filter !== 'unlearned' && cardIndex < filteredTips.length - 1) {
       setCardIndex(prev => prev + 1);
     }
@@ -117,8 +189,8 @@ export const TipsScreen: React.FC = () => {
           </Text>
         </View>
         <Text style={[styles.guestBannerText, { color: colors.textSecondary }]}>
-          Üye olmadan yalnız {GUEST_TIP_LIMIT} kart görebilirsin. Ücretsiz üye olup tüm{' '}
-          {allTips.length} hap bilgiye eriş.
+          Üye olmadan her dersten yalnız {GUEST_TIP_LIMIT} kart görebilirsin. Ücretsiz üye
+          olup tüm {totalTips} hap bilgiye eriş.
         </Text>
         <View style={styles.guestBannerActions}>
           <Pressable
@@ -154,7 +226,8 @@ export const TipsScreen: React.FC = () => {
         <View style={styles.headerText}>
           <Text style={[styles.title, { color: colors.text }]}>Hap Bilgiler</Text>
           <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-            {learnedCount}/{dailyTips.length} öğrenildi • Nokta atışı KPSS notları
+            {learnedCount}/{dailyTips.length} öğrenildi
+            {activeTitle ? ` • ${activeTitle}` : ' • Nokta atışı KPSS notları'}
           </Text>
         </View>
 
@@ -213,6 +286,61 @@ export const TipsScreen: React.FC = () => {
           </Pressable>
         </View>
       </View>
+
+      {/* Ders desteleri: her dersin kartları ayrı; istenirse tüm dersler karışık */}
+      {decks.length > 0 && (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.deckChipScroll}
+          contentContainerStyle={styles.deckChipRow}
+          testID="tip-deck-chips"
+        >
+          {decks.length > 1 && (
+            <Pressable
+              testID={`tip-deck-${MIXED_DECK}`}
+              onPress={() => selectDeck(MIXED_DECK)}
+              accessibilityLabel={isMixed ? 'Yeniden karıştır' : 'Tüm dersleri karıştır'}
+              style={[
+                styles.deckChip,
+                {
+                  backgroundColor: isMixed ? colors.primary : colors.surface,
+                  borderColor: colors.primary,
+                },
+              ]}
+            >
+              <Ionicons name="shuffle" size={14} color={isMixed ? '#FFFFFF' : colors.primary} />
+              <Text style={[styles.deckChipText, { color: isMixed ? '#FFFFFF' : colors.primary }]}>
+                {isMixed ? 'Yeniden karıştır' : 'Tümünü karıştır'}
+              </Text>
+            </Pressable>
+          )}
+          {decks.map(d => {
+            const active = activeDeck === d.key;
+            return (
+              <Pressable
+                key={d.key}
+                testID={`tip-deck-${d.key}`}
+                onPress={() => selectDeck(d.key)}
+                style={[
+                  styles.deckChip,
+                  {
+                    backgroundColor: active ? colors.primarySoft : colors.surface,
+                    borderColor: active ? colors.primary : colors.border,
+                  },
+                ]}
+              >
+                <Text style={[styles.deckChipText, { color: active ? colors.primary : colors.text }]}>
+                  {d.title}
+                </Text>
+                <Text style={[styles.deckChipCount, { color: active ? colors.primary : colors.textMuted }]}>
+                  {(signedIn ? d.tips.length : fullDecks.find(f => f.key === d.key)?.tips.length) ?? d.tips.length}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      )}
 
       {/* Filter Pills */}
       <View style={styles.filterRow}>
@@ -288,11 +416,12 @@ export const TipsScreen: React.FC = () => {
             <>
               <TipFlashcard
                 tip={currentTip}
-                indexLabel={`BİLGİ ${cardIndex + 1} / ${filteredTips.length}`}
-                saved={!!savedTips[currentTip]}
-                learned={!!learnedTips[currentTip]}
+                indexLabel={`${isMixed ? '' : 'BİLGİ '}${cardIndex + 1} / ${filteredTips.length}`}
+                courseLabel={isMixed ? courseLabelOf(currentTip) : undefined}
+                saved={!!savedTips[tipKey(currentTip)]}
+                learned={!!learnedTips[tipKey(currentTip)]}
                 colors={colors}
-                onToggleSaved={() => toggleTipSaved(currentTip)}
+                onToggleSaved={() => toggleTipSaved(tipKey(currentTip))}
                 onToggleLearned={() => handleMarkLearnedInDeck(currentTip)}
               />
 
@@ -396,8 +525,8 @@ export const TipsScreen: React.FC = () => {
               </View>
             }
             renderItem={({ item }) => {
-              const isLearned = !!learnedTips[item];
-              const isSaved = !!savedTips[item];
+              const isLearned = !!learnedTips[tipKey(item)];
+              const isSaved = !!savedTips[tipKey(item)];
               return (
                 <View
                   style={[
@@ -409,7 +538,7 @@ export const TipsScreen: React.FC = () => {
                   ]}
                 >
                   <Pressable
-                    onPress={() => toggleTipLearned(item)}
+                    onPress={() => toggleTipLearned(tipKey(item))}
                     hitSlop={8}
                     style={styles.listCheck}
                   >
@@ -423,13 +552,22 @@ export const TipsScreen: React.FC = () => {
                   {(() => {
                     const card = parseTipCard(item);
                     const fade = { opacity: isLearned ? 0.65 : 1 };
+                    const courseTag = isMixed ? (
+                      <Text style={[styles.listItemCourse, { color: colors.primary }]}>
+                        {courseLabelOf(item).toLocaleUpperCase('tr-TR')}
+                      </Text>
+                    ) : null;
                     if (!card) {
                       return (
-                        <Text style={[styles.listItemText, { color: colors.text }, fade]}>{item}</Text>
+                        <View style={[styles.listItemBody, fade]}>
+                          {courseTag}
+                          <Text style={[styles.listItemText, { color: colors.text }]}>{tipText(item)}</Text>
+                        </View>
                       );
                     }
                     return (
                       <View style={[styles.listItemBody, fade]}>
+                        {courseTag}
                         <Text style={[styles.listItemQuestion, { color: colors.text }]}>{card.question}</Text>
                         <Text style={[styles.listItemText, { color: colors.textSecondary }]}>{card.answer}</Text>
                       </View>
@@ -437,7 +575,7 @@ export const TipsScreen: React.FC = () => {
                   })()}
 
                   <Pressable
-                    onPress={() => toggleTipSaved(item)}
+                    onPress={() => toggleTipSaved(tipKey(item))}
                     hitSlop={8}
                     style={styles.listSave}
                   >
@@ -498,6 +636,39 @@ const styles = StyleSheet.create({
   modeBtnText: {
     fontSize: 12,
     fontWeight: '700',
+  },
+  deckChipScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
+    marginBottom: 10,
+  },
+  deckChipRow: {
+    paddingHorizontal: 18,
+    gap: 8,
+    alignItems: 'center',
+  },
+  deckChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  deckChipText: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  deckChipCount: {
+    fontSize: 11.5,
+    fontWeight: '800',
+  },
+  listItemCourse: {
+    fontSize: 10.5,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+    marginBottom: 2,
   },
   filterRow: {
     flexDirection: 'row',
