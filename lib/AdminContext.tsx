@@ -57,6 +57,7 @@ import {
   type CloudWriteStatus,
 } from './cloudWrite';
 import { useApp } from './AppContext';
+import { encodeTip } from './tipCourse';
 
 export type VipGateKey = keyof AdminSettings['vipGates'];
 export type FeatureKey = keyof AdminSettings['featureFlags'];
@@ -123,6 +124,12 @@ interface AdminContextValue {
   updateTip: (index: number, text: string) => void;
   deleteTip: (index: number) => void;
   moveTip: (index: number, dir: -1 | 1) => void;
+  /** Toplu ekleme (sona). Boş satırlar atlanır. */
+  addTips: (texts: string[]) => void;
+  /** İki maddenin yerini değiştirir (ders içi sıralama). */
+  swapTips: (a: number, b: number) => void;
+  /** Verilen maddeleri bir derse taşır (null → ders seçilmemiş). */
+  setTipsCourse: (indices: number[], courseId: string | null) => void;
   restoreTips: () => Promise<void>;
 
   /* users */
@@ -742,6 +749,42 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [mutateTips]
   );
 
+  const addTips = useCallback(
+    (texts: string[]) => {
+      const items = texts.map(t => t.trim()).filter(Boolean);
+      if (!items.length) return;
+      mutateTips(list => [...list, ...items], {
+        icon: 'bulb-outline',
+        label: `${items.length} hap bilgi eklendi`,
+      });
+    },
+    [mutateTips]
+  );
+
+  const swapTips = useCallback(
+    (a: number, b: number) => {
+      mutateTips(list => {
+        if (a === b || a < 0 || b < 0 || a >= list.length || b >= list.length) return list;
+        const next = [...list];
+        [next[a], next[b]] = [next[b], next[a]];
+        return next;
+      });
+    },
+    [mutateTips]
+  );
+
+  const setTipsCourse = useCallback(
+    (indices: number[], courseId: string | null) => {
+      const set = new Set(indices);
+      if (!set.size) return;
+      mutateTips(list => list.map((t, i) => (set.has(i) ? encodeTip(courseId, t) || t : t)), {
+        icon: 'swap-horizontal-outline',
+        label: `${set.size} hap bilgi derse taşındı`,
+      });
+    },
+    [mutateTips]
+  );
+
   // The pending bit is persisted with the draft. Retry transient failures without
   // requiring a button, and never mark a newer edit as sent by an older request.
   useEffect(() => {
@@ -1118,6 +1161,9 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       deleteTip,
       moveTip,
       restoreTips,
+      addTips,
+      swapTips,
+      setTipsCourse,
       upsertUser,
       deleteUser,
       patchUser,
@@ -1179,6 +1225,9 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       deleteTip,
       moveTip,
       restoreTips,
+      addTips,
+      swapTips,
+      setTipsCourse,
       upsertUser,
       deleteUser,
       patchUser,

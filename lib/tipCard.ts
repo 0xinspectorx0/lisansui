@@ -9,6 +9,8 @@
  * Saat/oran gibi rakamlar arasındaki iki nokta (“19:30”, “1:2”) ayraç sayılmaz.
  * Ayraç yoksa ya da iki taraftan biri boşsa kart düz bilgi kartı olarak kalır (null).
  */
+import { tipText } from './tipCourse';
+
 export interface TipCard {
   question: string;
   answer: string;
@@ -26,7 +28,8 @@ export function tipSeparatorIndex(text: string): number {
 }
 
 export function parseTipCard(text: string): TipCard | null {
-  const raw = String(text ?? '');
+  // Ders etiketi ("[ders:tarih] ") varsa önce atılır; etiketteki ":" ayraç değildir.
+  const raw = tipText(String(text ?? ''));
   const at = tipSeparatorIndex(raw);
   if (at < 0) return null;
   // Sorunun sonundaki boşluk / “?” / “.” / “:” / “-” temizlenip tek “?” eklenir.
