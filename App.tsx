@@ -21,7 +21,6 @@ import { AppProvider, useApp } from './lib/AppContext';
 import { AdminProvider } from './lib/AdminContext';
 import { MembershipProvider, useMembership } from './lib/MembershipContext';
 import { ProfileIcon } from './components/ProfileButton';
-import { tabBarHeight, tabBarPaddingTop } from './lib/tabBarMetrics';
 import { StackTabBar, type StackTabTarget } from './components/StackTabBar';
 import { APP_FRAME_BREAKPOINT, APP_FRAME_MAX_WIDTH } from './components/ModalFrame';
 import { AdminAccessProvider } from './lib/AdminAccessContext';
@@ -141,9 +140,8 @@ function MainTabsNavigator() {
           backgroundColor: colors.surface,
           borderTopColor: colors.border,
           borderTopWidth: 1,
-          // VIP'te profil çemberi + taç 2 kat büyük; menü taşan kısım kadar yükselir.
-          height: tabBarHeight(membership.isVip, insets.bottom),
-          paddingTop: tabBarPaddingTop(membership.isVip),
+          height: 64 + insets.bottom,
+          paddingTop: 3,
           paddingBottom: 3 + insets.bottom,
           // Not: çubuğa `overflow: 'visible'` vermiyoruz — yer açıldığı için
           // gerek yok ve Android'deki borderless ripple'ı çubuğun dışına taşırır.
