@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
   Platform,
@@ -21,11 +21,12 @@ import { TipFlashcard } from '../components/TipFlashcard';
 import { parseTipCard } from '../lib/tipCard';
 import { useMembership } from '../lib/MembershipContext';
 import { GUEST_TIP_LIMIT, tipsVisibleTo } from '../lib/tipAccess';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   MIXED_DECK,
   buildTipDecks,
+  orderLike,
   shuffleTips,
   tipDeckOf,
   tipKey,
@@ -83,22 +84,23 @@ export const TipsScreen: React.FC = () => {
       : decks[0]?.key ?? null;
   const isMixed = activeDeck === MIXED_DECK;
 
-  // Karışık deste: tüm derslerin kartları tarafsız karıştırılır. Sıra ayrı
-  // tutulur; bulut yenilemesi ya da yeniden çizim sırayı bozmaz, yalnız
-  // kullanıcı “Yeniden karıştır” deyince yeni sıra gelir.
+  // Kartlar ekrana HER GİRİŞTE tarafsız karıştırılır (her ders destesi ve
+  // karışık deste). Sıra ayrı tutulur; bulut yenilemesi ya da yeniden çizim
+  // sırayı bozmaz — yeni sıra yalnız ekrana yeniden girince ya da “Yeniden
+  // karıştır” ile gelir.
   const mixPool = useMemo(() => decks.flatMap(d => d.tips), [decks]);
-  const [mixOrder, setMixOrder] = useState<string[]>([]);
-  const reshuffle = () => setMixOrder(shuffleTips(mixPool));
+  const [shuffleOrder, setShuffleOrder] = useState<string[]>([]);
+  const mixPoolRef = useRef(mixPool);
+  mixPoolRef.current = mixPool;
+  const reshuffle = useCallback(() => setShuffleOrder(shuffleTips(mixPoolRef.current)), []);
+  // Kartlar buluttan ilk kez geldiğinde (sıra boşken) de karıştır.
   useEffect(() => {
-    if (isMixed && mixOrder.length === 0 && mixPool.length > 0) setMixOrder(shuffleTips(mixPool));
-  }, [isMixed, mixOrder.length, mixPool]);
-  const dailyTips = useMemo(() => {
-    if (!isMixed) return decks.find(d => d.key === activeDeck)?.tips ?? [];
-    const rank = new Map(mixOrder.map((t, i) => [t, i] as const));
-    const known = mixPool.filter(t => rank.has(t)).sort((x, y) => rank.get(x)! - rank.get(y)!);
-    // Sonradan eklenen kartlar sona gelir; silinenler düşer.
-    return [...known, ...mixPool.filter(t => !rank.has(t))];
-  }, [decks, activeDeck, isMixed, mixOrder, mixPool]);
+    if (shuffleOrder.length === 0 && mixPool.length > 0) reshuffle();
+  }, [shuffleOrder.length, mixPool, reshuffle]);
+  const dailyTips = useMemo(
+    () => orderLike(isMixed ? mixPool : decks.find(d => d.key === activeDeck)?.tips ?? [], shuffleOrder),
+    [decks, activeDeck, isMixed, shuffleOrder, mixPool]
+  );
 
   const totalTips = fullDecks.reduce((n, d) => n + d.tips.length, 0);
   const lockedCount = signedIn
@@ -115,6 +117,13 @@ export const TipsScreen: React.FC = () => {
   const [search, setSearch] = useState('');
   const [cardIndex, setCardIndex] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
+  // Ekrana her girişte yeni sıra, ilk karttan başla.
+  useFocusEffect(
+    useCallback(() => {
+      reshuffle();
+      setCardIndex(0);
+    }, [reshuffle])
+  );
 
   const selectDeck = (key: string) => {
     if (key === MIXED_DECK) reshuffle();

@@ -135,6 +135,21 @@ export function buildTipDecks(
   return out;
 }
 
+/**
+ * `list`i önceden karıştırılmış `order` sırasına dizer: sırada olan kartlar o
+ * sırayla, sırada olmayanlar (sonradan eklenenler) sona gelir; `order`da olup
+ * listede olmayanlar düşer. Aynı metin birden çok kez varsa hepsi korunur.
+ */
+export function orderLike<T>(list: readonly T[], order: readonly T[]): T[] {
+  const rank = new Map<T, number>();
+  order.forEach((t, i) => {
+    if (!rank.has(t)) rank.set(t, i);
+  });
+  const known = list.filter(t => rank.has(t));
+  const fresh = list.filter(t => !rank.has(t));
+  return [...known.sort((a, b) => rank.get(a)! - rank.get(b)!), ...fresh];
+}
+
 /** Tarafsız karıştırma (Fisher–Yates); kaynak dizi değişmez. */
 export function shuffleTips<T>(list: readonly T[], random: () => number = Math.random): T[] {
   const out = [...list];
