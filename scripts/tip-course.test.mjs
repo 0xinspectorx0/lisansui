@@ -79,6 +79,23 @@ for (let t = 0; t < 20000; t++) pos[C.shuffleTips(src).indexOf(0)]++;
 for (const c of pos) assert.ok(Math.abs(c / 20000 - 0.05) < 0.012, 'karıştırma tarafsız');
 assert.deepEqual(src, [...Array(20).keys()]);
 
+/* 4b) Her girişte karıştırma: deste, ortak karışık sıraya göre dizilir */
+assert.deepEqual(C.orderLike(['a', 'b', 'c'], ['c', 'x', 'a', 'b']), ['c', 'a', 'b'], 'sıra uygulanır, silinen düşer');
+assert.deepEqual(C.orderLike(['a', 'b', 'yeni'], ['b', 'a']), ['b', 'a', 'yeni'], 'sonradan eklenen sona');
+assert.deepEqual(C.orderLike(['a', 'a', 'b'], ['b', 'a']), ['b', 'a', 'a'], 'aynı metin korunur');
+{
+  const deck = [...Array(10).keys()];
+  const first = new Map();
+  for (let t = 0; t < 5000; t++) {
+    const k = C.orderLike(deck, C.shuffleTips(deck))[0];
+    first.set(k, (first.get(k) || 0) + 1);
+  }
+  assert.equal(first.size, 10, 'her kart ilk sırada çıkabilir');
+}
+const tipsScreen = readFileSync('screens/TipsScreen.tsx', 'utf8');
+assert.match(tipsScreen, /useFocusEffect\(\s*useCallback\(\(\) => \{\s*reshuffle\(\);\s*setCardIndex\(0\);/, 'ekrana her girişte yeniden karışır ve ilk karttan başlar');
+assert.match(tipsScreen, /orderLike\(isMixed \? mixPool : decks\.find\(d => d\.key === activeDeck\)\?\.tips \?\? \[\], shuffleOrder\)/, 'ders desteleri de karışık sırada');
+
 /* 5) Misafir: her dersten ilk 3 kart */
 const guest = A.tipsVisibleTo(tips, false);
 assert.deepEqual(guest.filter(t => C.tipCourseOf(t) === 'tarih').map(C.tipText), ['T1: a', 'T2: d', 'T3: g'], 'Tarih’ten ilk 3');
