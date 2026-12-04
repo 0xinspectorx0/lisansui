@@ -23,6 +23,7 @@ import { EXAM_PRESETS, useApp } from '../lib/AppContext';
 import { useAdmin } from '../lib/AdminContext';
 import { MembershipPill } from '../components/membership/ui';
 import { useMembership } from '../lib/MembershipContext';
+import { tipsVisibleTo } from '../lib/tipAccess';
 import { useAdminAccess } from '../lib/AdminAccessContext';
 import {
   CourseId,
@@ -60,6 +61,11 @@ export const HomeScreen: React.FC = () => {
   const membership = useMembership();
   const { allowed: isAdmin } = useAdminAccess();
 
+  // Üye olmayanlar ana ekrandaki hap bilgi kutusunda da yalnız ilk 3 kartı görür.
+  const homeTips = useMemo(
+    () => tipsVisibleTo(dailyTips, membership.signedIn),
+    [dailyTips, membership.signedIn]
+  );
   const [tipIndex, setTipIndex] = useState<number>(() =>
     dailyTips.length > 0 ? Math.floor(Math.random() * dailyTips.length) : 0
   );
@@ -175,7 +181,7 @@ export const HomeScreen: React.FC = () => {
     };
   }, [admin.hiddenCourses, catalog, membership]);
 
-  const currentTip = dailyTips[tipIndex % Math.max(1, dailyTips.length)] || '';
+  const currentTip = homeTips[tipIndex % Math.max(1, homeTips.length)] || '';
   const isCurrentTipSaved = !!savedTips[currentTip];
 
   const handleStartMixedExam = async () => {
@@ -616,7 +622,7 @@ export const HomeScreen: React.FC = () => {
                   Hap Bilgi
                 </Text>
                 <Text style={[styles.tipCounter, { color: colors.textMuted }]}>
-                  {(tipIndex % dailyTips.length) + 1}/{dailyTips.length}
+                  {(tipIndex % homeTips.length) + 1}/{homeTips.length}
                 </Text>
               </View>
 
@@ -671,7 +677,7 @@ export const HomeScreen: React.FC = () => {
                 <Pressable
                   onPress={() =>
                     setTipIndex(prev =>
-                      prev === 0 ? dailyTips.length - 1 : prev - 1
+                      (prev % homeTips.length) === 0 ? homeTips.length - 1 : (prev % homeTips.length) - 1
                     )
                   }
                   style={[
@@ -687,7 +693,7 @@ export const HomeScreen: React.FC = () => {
                 </Pressable>
                 <Pressable
                   onPress={() =>
-                    setTipIndex(prev => (prev + 1) % Math.max(1, dailyTips.length))
+                    setTipIndex(prev => ((prev % Math.max(1, homeTips.length)) + 1) % Math.max(1, homeTips.length))
                   }
                   style={[
                     styles.tipArrowBtn,
