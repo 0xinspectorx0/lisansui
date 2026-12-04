@@ -17,6 +17,8 @@ import * as Haptics from 'expo-haptics';
 import { useAppTheme } from '../lib/theme';
 import { VipLockedScreen, useVipLocked } from '../components/admin/VipGate';
 import { useApp } from '../lib/AppContext';
+import { TipFlashcard } from '../components/TipFlashcard';
+import { parseTipCard } from '../lib/tipCard';
 
 type ViewMode = 'card' | 'list';
 type TipFilter = 'all' | 'unlearned' | 'saved';
@@ -237,95 +239,15 @@ export const TipsScreen: React.FC = () => {
             </View>
           ) : (
             <>
-              <View
-                style={[
-                  styles.flashcard,
-                  { backgroundColor: colors.surface, borderColor: colors.border },
-                ]}
-              >
-                <View style={styles.flashcardTop}>
-                  <View
-                    style={[
-                      styles.indexPill,
-                      { backgroundColor: colors.primarySoft },
-                    ]}
-                  >
-                    <Text style={[styles.indexPillText, { color: colors.primary }]}>
-                      BİLGİ {cardIndex + 1} / {filteredTips.length}
-                    </Text>
-                  </View>
-
-                  <Pressable
-                    onPress={() => toggleTipSaved(currentTip)}
-                    hitSlop={10}
-                    style={[
-                      styles.bookmarkCircle,
-                      {
-                        backgroundColor: savedTips[currentTip]
-                          ? colors.warningSoft
-                          : colors.surfaceSecondary,
-                      },
-                    ]}
-                  >
-                    <Ionicons
-                      name={savedTips[currentTip] ? 'bookmark' : 'bookmark-outline'}
-                      size={18}
-                      color={
-                        savedTips[currentTip] ? colors.warning : colors.textSecondary
-                      }
-                    />
-                  </Pressable>
-                </View>
-
-                <View style={styles.flashcardCenter}>
-                  <Text style={[styles.flashcardText, { color: colors.text }]}>
-                    {currentTip}
-                  </Text>
-                </View>
-
-                <View style={styles.flashcardBottom}>
-                  <Pressable
-                    onPress={() => handleMarkLearnedInDeck(currentTip)}
-                    style={[
-                      styles.learnedBtn,
-                      {
-                        backgroundColor: learnedTips[currentTip]
-                          ? colors.successSoft
-                          : colors.surfaceSecondary,
-                        borderColor: learnedTips[currentTip]
-                          ? colors.success
-                          : colors.border,
-                      },
-                    ]}
-                  >
-                    <Ionicons
-                      name={
-                        learnedTips[currentTip]
-                          ? 'checkmark-circle'
-                          : 'ellipse-outline'
-                      }
-                      size={18}
-                      color={
-                        learnedTips[currentTip]
-                          ? colors.success
-                          : colors.textSecondary
-                      }
-                    />
-                    <Text
-                      style={[
-                        styles.learnedBtnText,
-                        {
-                          color: learnedTips[currentTip]
-                            ? colors.success
-                            : colors.text,
-                        },
-                      ]}
-                    >
-                      {learnedTips[currentTip] ? 'Öğrenildi' : 'Öğrendim İşaretle'}
-                    </Text>
-                  </Pressable>
-                </View>
-              </View>
+              <TipFlashcard
+                tip={currentTip}
+                indexLabel={`BİLGİ ${cardIndex + 1} / ${filteredTips.length}`}
+                saved={!!savedTips[currentTip]}
+                learned={!!learnedTips[currentTip]}
+                colors={colors}
+                onToggleSaved={() => toggleTipSaved(currentTip)}
+                onToggleLearned={() => handleMarkLearnedInDeck(currentTip)}
+              />
 
               {/* Deck Controls */}
               <View style={styles.deckControls}>
@@ -449,17 +371,21 @@ export const TipsScreen: React.FC = () => {
                     />
                   </Pressable>
 
-                  <Text
-                    style={[
-                      styles.listItemText,
-                      {
-                        color: colors.text,
-                        opacity: isLearned ? 0.65 : 1,
-                      },
-                    ]}
-                  >
-                    {item}
-                  </Text>
+                  {(() => {
+                    const card = parseTipCard(item);
+                    const fade = { opacity: isLearned ? 0.65 : 1 };
+                    if (!card) {
+                      return (
+                        <Text style={[styles.listItemText, { color: colors.text }, fade]}>{item}</Text>
+                      );
+                    }
+                    return (
+                      <View style={[styles.listItemBody, fade]}>
+                        <Text style={[styles.listItemQuestion, { color: colors.text }]}>{card.question}</Text>
+                        <Text style={[styles.listItemText, { color: colors.textSecondary }]}>{card.answer}</Text>
+                      </View>
+                    );
+                  })()}
 
                   <Pressable
                     onPress={() => toggleTipSaved(item)}
@@ -548,67 +474,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingBottom: 24,
     justifyContent: 'space-between',
-  },
-  flashcard: {
-    flexGrow: 1,
-    flexShrink: 0,
-    minHeight: 260,
-    borderRadius: 24,
-    borderWidth: 1,
-    padding: 22,
-    justifyContent: 'space-between',
-    marginTop: 6,
-  },
-  flashcardTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  indexPill: {
-    paddingHorizontal: 11,
-    paddingVertical: 5,
-    borderRadius: 999,
-  },
-  indexPillText: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.6,
-  },
-  bookmarkCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  flashcardCenter: {
-    flex: 1,
-    justifyContent: 'center',
-    paddingVertical: 16,
-  },
-  flashcardText: {
-    fontSize: 20,
-    lineHeight: 30,
-    fontWeight: '700',
-    textAlign: 'center',
-    letterSpacing: -0.2,
-  },
-  flashcardBottom: {
-    alignItems: 'center',
-  },
-  learnedBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    width: '100%',
-    paddingVertical: 12,
-    borderRadius: 14,
-    borderWidth: 1,
-  },
-  learnedBtnText: {
-    fontSize: 14,
-    fontWeight: '700',
   },
   deckControls: {
     flexDirection: 'row',
@@ -713,6 +578,15 @@ const styles = StyleSheet.create({
   },
   listCheck: {
     marginTop: 1,
+  },
+  listItemBody: {
+    flex: 1,
+    gap: 3,
+  },
+  listItemQuestion: {
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '800',
   },
   listItemText: {
     flex: 1,

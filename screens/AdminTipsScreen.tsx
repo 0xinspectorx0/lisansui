@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { useAppTheme } from '../lib/theme';
 import { useAdmin } from '../lib/AdminContext';
 import { getTipsOverride } from '../lib/adminStore';
+import { parseTipCard } from '../lib/tipCard';
 import {
   AdminButton,
   AdminCard,
@@ -30,6 +31,7 @@ export const AdminTipsScreen: React.FC = () => {
   const [search, setSearch] = useState('');
   const [sheet, setSheet] = useState<{ mode: 'add' | 'edit'; index: number } | null>(null);
   const [draft, setDraft] = useState('');
+  const preview = useMemo(() => parseTipCard(draft), [draft]);
   const [confirm, setConfirm] = useState<{ type: 'delete' | 'restore'; index: number } | null>(
     null
   );
@@ -184,7 +186,7 @@ export const AdminTipsScreen: React.FC = () => {
             <AdminButton
               label="Kaydet"
               icon="checkmark"
-              disabled={!draft.trim()}
+              disabled={!draft.trim() || draft.trim().length > 600}
               onPress={() => {
                 if (sheet?.mode === 'add') admin.addTip(draft, sheet.index === 0 ? 0 : undefined);
                 else if (sheet) admin.updateTip(sheet.index, draft);
@@ -200,9 +202,46 @@ export const AdminTipsScreen: React.FC = () => {
           value={draft}
           onChangeText={setDraft}
           multiline
-          placeholder="Örn: Kurtuluş Savaşı’nın ilk cepheleri: Güney (Kilikya), Doğu, Sarıkamış…"
-          hint="Tek cümle, 240 karakteri geçmezse kartta bölünmeden okunur."
+          placeholder="Örn: Kurtuluş Savaşı’nın ilk cepheleri: Güney (Kilikya), Doğu, Sarıkamış"
+          hint="Biçim: Soru: Cevap — ilk “:” işaretinden öncesi soru (kartta “?” ile görünür), sonrası cevap. En fazla 600 karakter."
         />
+        {draft.trim().length > 0 && (
+          <View
+            testID="tip-preview"
+            style={{
+              borderWidth: 1,
+              borderColor: colors.border,
+              backgroundColor: colors.surfaceSecondary,
+              borderRadius: 12,
+              padding: 10,
+              marginBottom: 10,
+              gap: 4,
+            }}
+          >
+            <Text style={{ fontSize: 10.5, fontWeight: '900', letterSpacing: 0.6, color: colors.textMuted }}>
+              KARTTA BÖYLE GÖRÜNÜR
+            </Text>
+            {preview ? (
+              <>
+                <Text style={{ fontSize: 13, fontWeight: '800', color: colors.text }}>
+                  Ön yüz: {preview.question}
+                </Text>
+                <Text style={{ fontSize: 12.5, color: colors.textSecondary, lineHeight: 18 }}>
+                  Arka yüz: {preview.answer}
+                </Text>
+              </>
+            ) : (
+              <Text style={{ fontSize: 12, color: colors.warning, lineHeight: 17 }}>
+                “:” yok — kart dönmez, düz bilgi olarak gösterilir. Soru kartı için “Soru: Cevap” yaz.
+              </Text>
+            )}
+            {draft.trim().length > 600 && (
+              <Text style={{ fontSize: 12, color: colors.danger, fontWeight: '700' }}>
+                {draft.trim().length}/600 — bulut 600 karakterden uzun maddeyi kabul etmez.
+              </Text>
+            )}
+          </View>
+        )}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingBottom: 4 }}>
           <Ionicons name="information-circle" size={14} color={colors.textMuted} />
           <Text style={{ fontSize: 11.5, color: colors.textMuted, flex: 1, lineHeight: 16 }}>
