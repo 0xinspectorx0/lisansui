@@ -146,7 +146,7 @@ export const CourseTopicsScreen: React.FC<Props> = ({ route, navigation }) => {
       );
       const prepared = prepareQuizQuestions(
         qs,
-        admin.settings.quizDefaults.shuffleQuestions,
+        true, // soru sırası her girişte karışır
         admin.settings.quizDefaults.shuffleOptions
       );
       if (prepared.length > 0) {
@@ -530,7 +530,7 @@ export const CourseTopicsScreen: React.FC<Props> = ({ route, navigation }) => {
           setSelectedTopic(null);
           const prepared = prepareQuizQuestions(
             questions,
-            admin.settings.quizDefaults.shuffleQuestions,
+            true, // soru sırası her girişte karışır
             admin.settings.quizDefaults.shuffleOptions
           );
           navigation.navigate('Quiz', {

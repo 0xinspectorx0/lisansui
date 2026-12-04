@@ -204,7 +204,7 @@ export const HomeScreen: React.FC = () => {
       const rawQuestions = await buildGeneralMixedExam(visibleCatalog, 25);
       const prepared = prepareQuizQuestions(
         rawQuestions,
-        admin.settings.quizDefaults.shuffleQuestions,
+        true, // soru sırası her girişte karışır
         admin.settings.quizDefaults.shuffleOptions
       );
       if (prepared.length > 0) {

@@ -5,7 +5,7 @@ import {
   INITIAL_DAILY_TIPS,
   INITIAL_TOPIC_CATALOG,
 } from './seedData';
-import { cleanKpssText, cleanOptionText } from './textUtils';
+import { cleanKpssText, cleanOptionText, shuffleArray } from './textUtils';
 import {
   applyAdminQuestions,
   applyAdminTopics,
@@ -184,12 +184,12 @@ export async function refreshCourseTopics(courseId: CourseId, strict = false): P
 async function mixedCoursePool(courseId: CourseId, topics: TopicMeta[]): Promise<Question[]> {
   const pools = await Promise.all(topics.map(t => fetchTopicQuestions(courseId, t.docId, t.name, true)));
   const seen = new Set<string>();
-  return pools.flat().filter(q => {
+  return shuffleArray(pools.flat().filter(q => {
     const key = `${q.topicDocId}:${q.id}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
-  }).sort(() => Math.random() - 0.5);
+  }));
 }
 
 export async function buildCourseMixedQuestions(
@@ -217,7 +217,7 @@ export async function buildGeneralMixedExam(
     }
     if (!added) break;
   }
-  return selected.sort(() => Math.random() - 0.5);
+  return shuffleArray(selected);
 }
 
 /**

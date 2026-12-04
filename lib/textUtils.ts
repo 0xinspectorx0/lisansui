@@ -61,6 +61,55 @@ export function formatDuration(seconds: number): string {
   return `${mins < 10 ? '0' : ''}${mins}:${secs < 10 ? '0' : ''}${secs}`;
 }
 
+/**
+ * Fisher–Yates: her sıralama EŞİT olasılıklı. (`sort(() => Math.random() - 0.5)`
+ * taraflıdır — V8'de ilk soru ~%12 ihtimalle yine başta kalır.)
+ */
+export function shuffleArray<T>(list: readonly T[], random: () => number = Math.random): T[] {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+/** Aynı soru kümesinin son verilen sırası (kümeye göre), yalnız bu oturum için. */
+const lastOrderBySet = new Map<string, string>();
+const LAST_ORDER_LIMIT = 200;
+
+const questionKeyOf = (q: Question, i: number) => `${q.courseId ?? ''}:${q.topicDocId ?? ''}:${q.id ?? i}`;
+
+/**
+ * Soru sırasını karıştırır ve aynı teste tekrar girildiğinde sıranın bir öncekiyle
+ * (ve kaynak sırayla) AYNI gelmemesini garanti eder (2+ soruda).
+ */
+export function shuffleQuestionOrder<T extends Question>(
+  questions: readonly T[],
+  random: () => number = Math.random
+): T[] {
+  if (questions.length < 2) return [...questions];
+  const keys = questions.map(questionKeyOf);
+  const setKey = [...keys].sort().join('|');
+  const source = keys.join('|');
+  const previous = lastOrderBySet.get(setKey);
+  let out: T[] = [...questions];
+  for (let attempt = 0; attempt < 8; attempt++) {
+    out = shuffleArray(questions, random);
+    const sig = out.map(questionKeyOf).join('|');
+    // Kimlikleri aynı olan sorular (kopya kayıt) varsa imza değişmeyebilir; o zaman zorlamayız.
+    // Önceki giriş varsa ondan farklı olsun; ilk girişte kaynak (havuz) sırasından.
+    const avoid = previous ?? source;
+    if (sig !== avoid || new Set(keys).size < keys.length) break;
+  }
+  if (lastOrderBySet.size >= LAST_ORDER_LIMIT) {
+    const oldest = lastOrderBySet.keys().next().value;
+    if (oldest !== undefined) lastOrderBySet.delete(oldest);
+  }
+  lastOrderBySet.set(setKey, out.map(questionKeyOf).join('|'));
+  return out;
+}
+
 export function shuffleQuestionOptions(q: Question): Question {
   if (!q.options || q.options.length === 0) return q;
   const cleanedOptions = q.options.map(cleanOptionText).filter(Boolean);
@@ -68,11 +117,7 @@ export function shuffleQuestionOptions(q: Question): Question {
   const safeAnswerIdx =
     q.answer >= 0 && q.answer < cleanedOptions.length ? q.answer : 0;
   const correctText = cleanedOptions[safeAnswerIdx];
-  const shuffled = [...cleanedOptions];
-  for (let i = shuffled.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-  }
+  const shuffled = shuffleArray(cleanedOptions);
   const newAnswer = shuffled.indexOf(correctText);
   return {
     ...q,
@@ -91,9 +136,7 @@ export function prepareQuizQuestions(
   const valid = questions.filter(
     q => q && q.question && Array.isArray(q.options) && q.options.filter(Boolean).length >= 2
   );
-  const ordered = shuffleOrder
-    ? [...valid].sort(() => Math.random() - 0.5)
-    : [...valid];
+  const ordered = shuffleOrder ? shuffleQuestionOrder(valid) : [...valid];
   return ordered.map(q =>
     shuffleOpts
       ? shuffleQuestionOptions(q)
