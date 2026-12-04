@@ -6,7 +6,6 @@ import { useAppTheme } from '../lib/theme';
 import { useApp } from '../lib/AppContext';
 import { useMembership } from '../lib/MembershipContext';
 import { ProfileIcon } from './ProfileButton';
-import { tabBarHeight, tabBarPaddingTop } from '../lib/tabBarMetrics';
 import type { MainTabParamList } from '../lib/types';
 
 export type StackTabTarget = keyof MainTabParamList;
@@ -25,7 +24,7 @@ export const StackTabBar: React.FC<{ routeName: string; onSelect: (tab: StackTab
     { key: 'ProfileTab', label: signedIn ? (isVip ? 'VIP Profil' : 'Profil') : 'Giriş' },
   ];
   return (
-    <View style={[styles.bar, { height: tabBarHeight(isVip, bottom), paddingTop: tabBarPaddingTop(isVip), paddingBottom: 3 + bottom, backgroundColor: colors.surface, borderTopColor: colors.border }]}>
+    <View style={[styles.bar, { height: 64 + bottom, paddingBottom: 3 + bottom, backgroundColor: colors.surface, borderTopColor: colors.border }]}>
       {tabs.map(tab => {
         const selected = tab.key === 'ProfileTab' && (routeName === 'Profile' || routeName === 'Auth');
         const color = selected ? colors.primary : colors.textMuted;
