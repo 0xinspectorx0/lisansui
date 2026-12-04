@@ -259,7 +259,18 @@ console.log('\x1b[1m[1] düz metin blokları\x1b[0m');
 }
 {
   const res = parseQuestionBulk(T(['Tekrar sorusu?', 'A) a', 'B) b', 'Doğru: A', '', 'Tekrar sorusu?', 'A) a', 'B) b', 'Doğru: A']));
-  ok(res.items.length === 1 && res.duplicates === 1, 'aynı soru bir kez ekleniyor', JSON.stringify({ n: res.items.length, d: res.duplicates }));
+  ok(res.items.length === 2 && res.repeatedStems === 1, 'aynı kökteki sorular ayıklanmıyor, hepsi ekleniyor', JSON.stringify({ n: res.items.length, d: res.repeatedStems }));
+  ok(/1 soru kökü tekrar ediyor \(hepsi eklenir\)/.test(formatBulkSummary(res)) && !/ayıklandı/.test(formatBulkSummary(res)), 'özet tekrarı bilgi olarak söylüyor', formatBulkSummary(res));
+}
+{
+  // Kullanıcının durumu: aynı soru kökü, farklı doğru cevaplar → hepsi eklenir.
+  const res = parseQuestionBulk(T([
+    '1. Aşağıdakilerden hangisi Kurtuluş Savaşı cephelerindendir?', 'A) Doğu', 'B) Kafkas', 'C) Kanal', 'Cevap: A', '',
+    '2. Aşağıdakilerden hangisi Kurtuluş Savaşı cephelerindendir?', 'A) Irak', 'B) Güney', 'C) Galiçya', 'Cevap: B', '',
+    '3. Aşağıdakilerden hangisi Kurtuluş Savaşı cephelerindendir?', 'A) Hicaz', 'B) Suriye', 'C) Batı', 'Cevap: C',
+  ]));
+  ok(res.items.length === 3 && res.issues.length === 0, 'aynı köklü 3 soru da hazır', JSON.stringify({ n: res.items.length, i: res.issues }));
+  ok(JSON.stringify(res.items.map(q => q.answer)) === '[0,1,2]', 'her birinin kendi cevabı korunuyor', JSON.stringify(res.items.map(q => q.answer)));
 }
 {
   const body = q => T([q, 'A) a', 'B) b', 'Doğru: A']);
@@ -406,6 +417,15 @@ console.log('\x1b[1m[3b] toplu silme yardımcıları\x1b[0m');
     { id: 'e', question: '' },
     { id: 'f', question: '' },
   ];
+  // Kökü aynı ama şıkları/cevabı farklı → tekrar DEĞİL.
+  const same = (id, options, answer) => ({ id, question: 'Hangisi cephedir?', options, answer });
+  const mixed = [
+    same('x1', ['Doğu', 'Kafkas'], 0),
+    same('x2', ['Doğu', 'Kafkas'], 1),
+    same('x3', ['Güney', 'Irak'], 0),
+    same('x4', ['doğu.', 'KAFKAS'], 0),
+  ];
+  ok(JSON.stringify(findDuplicateQuestionIds(mixed)) === '["x4"]', 'yalnız kök + şık + cevap birebir aynıysa tekrar', JSON.stringify(findDuplicateQuestionIds(mixed)));
   ok(JSON.stringify(findDuplicateQuestionIds(list)) === '["c","d"]', 'iyi normalleşmiş tekrarlarda ilk kayıt kalıyor', JSON.stringify(findDuplicateQuestionIds(list)));
   ok(findDuplicateQuestionIds([]).length === 0, 'boş liste güvenli');
   ok(findDuplicateQuestionIds(list.slice(0, 2)).length === 0, 'tekrar yoksa kimse silinmiyor');

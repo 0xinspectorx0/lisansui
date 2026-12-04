@@ -309,8 +309,11 @@ export interface BulkParseResult {
   issues: BulkIssue[];
   /** Okunan kayıt sayısı (hatalılar dahil). */
   blocks: number;
-  /** Aynı soru metni tekrarlıysa atlanan kayıt sayısı. */
-  duplicates: number;
+  /**
+   * Soru kökü daha önce geçen kayıt sayısı. AYIKLANMAZ — aynı köke farklı
+   * şıklar/cevaplar olabilir; hepsi eklenir, yalnız bilgi olarak gösterilir.
+   */
+  repeatedStems: number;
   /** maxItems aşıldıysa true. */
   truncated: boolean;
   /** Kullanıcıya gösterilecek bilgi notları (numara tamamlama, yama önerisi vb.). */
@@ -722,7 +725,7 @@ export function parseQuestionBulk(raw: string, opts?: { maxItems?: number }): Bu
   const issues: BulkIssue[] = [];
   const notes: string[] = [];
   if (!text) {
-    return { format: 'empty', items: [], issues, blocks: 0, duplicates: 0, truncated: false, notes };
+    return { format: 'empty', items: [], issues, blocks: 0, repeatedStems: 0, truncated: false, notes };
   }
 
   const items: BulkQuestion[] = [];
@@ -742,7 +745,7 @@ export function parseQuestionBulk(raw: string, opts?: { maxItems?: number }): Bu
         items: [],
         issues: [{ block: 0, message: `JSON çözümlenemedi: ${msg}`, excerpt: text.slice(0, 60) }],
         blocks: 0,
-        duplicates: 0,
+        repeatedStems: 0,
         truncated: false,
         notes,
       };
@@ -769,7 +772,7 @@ export function parseQuestionBulk(raw: string, opts?: { maxItems?: number }): Bu
           },
         ],
         blocks: 0,
-        duplicates: 0,
+        repeatedStems: 0,
         truncated: false,
         notes,
       };
@@ -792,18 +795,16 @@ export function parseQuestionBulk(raw: string, opts?: { maxItems?: number }): Bu
     items.push(...res.items.slice(0, maxItems));
   }
 
+  // Tekrar eden soru kökleri AYIKLANMAZ: aynı köke birden çok doğru cevap /
+  // farklı şık seti olabilir. Yalnız sayılır ve özette bilgi olarak gösterilir.
   const seen = new Set<string>();
-  const unique: BulkQuestion[] = [];
-  let duplicates = 0;
+  let repeatedStems = 0;
   for (const q of items) {
     const key = norm(q.question);
-    if (seen.has(key)) {
-      duplicates++;
-      continue;
-    }
-    seen.add(key);
-    unique.push(q);
+    if (key && seen.has(key)) repeatedStems++;
+    else seen.add(key);
   }
+  const unique = items;
 
   if (truncated) {
     issues.push({ block: 0, message: `Üst sınır ${maxItems} soru — kalanı ikinci bir part halinde yapıştır`, excerpt: '' });
@@ -812,7 +813,7 @@ export function parseQuestionBulk(raw: string, opts?: { maxItems?: number }): Bu
     notes.push('Hiç kayıt alınamadı — her sorunun başında numara ve şıklardan sonra “Cevap:” satırı olsun');
   }
 
-  return { format, items: unique, issues, blocks, duplicates, truncated, notes };
+  return { format, items: unique, issues, blocks, repeatedStems, truncated, notes };
 }
 
 /** Panelde gösterilecek tek satırlık özet. */
@@ -820,7 +821,7 @@ export function formatBulkSummary(res: BulkParseResult): string {
   if (res.format === 'empty') return 'Henüz bir şey yapıştırılmadı';
   const bits = [`${res.items.length} soru hazır`];
   if (res.issues.length) bits.push(`${res.issues.length} kayıt atlandı`);
-  if (res.duplicates) bits.push(`${res.duplicates} tekrar ayıklandı`);
+  if (res.repeatedStems) bits.push(`${res.repeatedStems} soru kökü tekrar ediyor (hepsi eklenir)`);
   if (res.format === 'text') bits.push(`${res.blocks} kayıt tarandı`);
   if (res.notes.length) bits.push(res.notes[0]);
   return bits.join(' · ');
@@ -866,17 +867,21 @@ export function parseIndexRange(spec: string, max: number): { indexes: number[];
 }
 
 /**
- * Yinelenen soruların id'leri: aynı metin (noktalama/büyük-küçük farkı yok sayılarak)
- * tekrar geçiyorsa İKİNCİ ve sonrakiler döner — ilki korunur. Toplu ayıklama için.
+ * Birebir yinelenen soruların id'leri: soru kökü, şıklar VE doğru cevap aynıysa
+ * (noktalama/büyük-küçük farkı yok sayılarak) İKİNCİ ve sonrakiler döner — ilki
+ * korunur. Yalnız kökü aynı olan sorular tekrar SAYILMAZ: aynı köke farklı
+ * şıklar/cevaplar olabilir. Panelde elle “Tekrarları ayıkla” için.
  */
 export function findDuplicateQuestionIds(
-  list: { id: string | number; question: string }[]
+  list: { id: string | number; question: string; options?: string[]; answer?: number }[]
 ): string[] {
   const seen = new Set<string>();
   const dup: string[] = [];
   for (const item of list || []) {
-    const key = norm(String(item?.question || ''));
-    if (key.length < 4) continue;
+    const stem = norm(String(item?.question || ''));
+    if (stem.length < 4) continue;
+    const opts = Array.isArray(item?.options) ? item.options.map(o => norm(String(o ?? ''))) : [];
+    const key = JSON.stringify([stem, opts, Number.isFinite(item?.answer) ? item.answer : null]);
     if (seen.has(key)) dup.push(String(item.id));
     else seen.add(key);
   }
