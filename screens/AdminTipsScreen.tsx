@@ -5,7 +5,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useAppTheme } from '../lib/theme';
 import { useAdmin } from '../lib/AdminContext';
 import { getTipsOverride } from '../lib/adminStore';
-import { parseTipCard } from '../lib/tipCard';
+import { parseTipCard, splitTipBlocks } from '../lib/tipCard';
 import {
   GENERAL_DECK,
   TIP_MAX_LENGTH,
@@ -30,6 +30,10 @@ import {
   AdminSheet,
 } from '../components/admin/ui';
 import { AdminGate } from '../components/admin/AdminGate';
+
+/** Hap bilgi yazım taslağı (formlarda örnek olarak gösterilir). */
+const TIP_TEMPLATE =
+  "Kaşgarlı Mahmut (Divan-ı Lügati't-Türk) Türk adını nasıl karşılamıştır?\nCevap: Olgunluk çağı";
 
 export const AdminTipsScreen: React.FC = () => {
   const { colors } = useAppTheme();
@@ -76,11 +80,11 @@ export const AdminTipsScreen: React.FC = () => {
   const draftLimit = maxTipTextLength(draftCourse);
   const draftTooLong = encodeTip(draftCourse, draft).length > TIP_MAX_LENGTH;
 
-  const bulkLines = useMemo(
-    () => bulkText.split(/\r?\n/).map(l => l.trim()).filter(Boolean),
-    [bulkText]
-  );
+  // Toplu ekleme: her kart soru satırı + “Cevap:” satırı; kart “Cevap:” satırında biter.
+  const bulk = useMemo(() => splitTipBlocks(bulkText), [bulkText]);
+  const bulkLines = bulk.items;
   const bulkTooLong = bulkLines.filter(l => encodeTip(bulkCourse, l).length > TIP_MAX_LENGTH);
+  const bulkPlain = bulkLines.filter(l => !parseTipCard(l)).length;
 
   const coursePicker = (value: string | null, onChange: (id: string) => void, testID: string) => (
     <View style={styles.pickerRow} testID={testID}>
@@ -222,6 +226,8 @@ export const AdminTipsScreen: React.FC = () => {
             <AdminCard pad={4}>
               {filtered.map((tip, i) => {
                 const { index, raw, deck, text } = tip;
+                const card = parseTipCard(raw);
+                const courseName = deck === GENERAL_DECK ? 'Ders seçilmemiş' : titleOf(deck);
                 const openEdit = () => {
                   setDraft(text);
                   setDraftCourse(deck === GENERAL_DECK ? null : deck);
@@ -233,13 +239,11 @@ export const AdminTipsScreen: React.FC = () => {
                     compact
                     icon="flash-outline"
                     iconColor={deck === GENERAL_DECK ? colors.warning : undefined}
-                    title={`${i + 1}. ${text}`}
+                    title={`${i + 1}. ${card ? card.question : text}`}
                     subtitle={
-                      courseFilter === 'all'
-                        ? deck === GENERAL_DECK
-                          ? 'Ders seçilmemiş'
-                          : titleOf(deck)
-                        : undefined
+                      [card ? `Cevap: ${card.answer.replace(/\s*\n\s*/g, ' ')}` : '', courseFilter === 'all' ? courseName : '']
+                        .filter(Boolean)
+                        .join(' • ') || undefined
                     }
                     onPress={openEdit}
                     right={
@@ -324,8 +328,8 @@ export const AdminTipsScreen: React.FC = () => {
           value={draft}
           onChangeText={setDraft}
           multiline
-          placeholder="Örn: Kurtuluş Savaşı’nın ilk cepheleri: Güney (Kilikya), Doğu, Sarıkamış"
-          hint={`Biçim: Soru: Cevap — ilk “:” işaretinden öncesi soru (kartta “?” ile görünür), sonrası cevap. En fazla ${draftLimit} karakter.`}
+          placeholder={TIP_TEMPLATE}
+          hint={`Biçim: ilk satıra soru, alt satıra “Cevap: …”. Soru ön yüzde, cevap arka yüzde görünür. En fazla ${draftLimit} karakter.`}
         />
         {draft.trim().length > 0 && (
           <View
@@ -354,7 +358,8 @@ export const AdminTipsScreen: React.FC = () => {
               </>
             ) : (
               <Text style={{ fontSize: 12, color: colors.warning, lineHeight: 17 }}>
-                “:” yok — kart dönmez, düz bilgi olarak gösterilir. Soru kartı için “Soru: Cevap” yaz.
+                “Cevap:” satırı yok — kart dönmez, düz bilgi olarak gösterilir. Soru kartı için
+                sorunun altına “Cevap: …” yaz.
               </Text>
             )}
             {draftTooLong && (
@@ -397,21 +402,36 @@ export const AdminTipsScreen: React.FC = () => {
         <AdminSectionTitle label="Ders" />
         {coursePicker(bulkCourse, setBulkCourse, 'admin-tip-bulk-course')}
         <AdminField
-          label="Maddeler (her satır bir kart)"
+          label="Kartlar (soru + “Cevap:” satırı)"
           value={bulkText}
           onChangeText={setBulkText}
           multiline
-          placeholder={'Kurtuluş Savaşı’nın ilk cepheleri: Güney (Kilikya), Doğu, Sarıkamış\nTBMM’nin açılış tarihi: 23 Nisan 1920'}
-          hint={`Her satır “Soru: Cevap” biçiminde ayrı bir kart olur; boş satırlar atlanır. Satır başına en fazla ${maxTipTextLength(bulkCourse)} karakter.`}
+          placeholder={`${TIP_TEMPLATE}\n\nTBMM hangi tarihte açılmıştır?\nCevap: 23 Nisan 1920`}
+          hint={`Her kart: soru satırı, altında “Cevap: …” satırı. Kart “Cevap:” satırında biter; kartlar arasına boş satır koymak isteğe bağlı. Kart başına en fazla ${maxTipTextLength(bulkCourse)} karakter.`}
         />
         <Text
           testID="admin-tip-bulk-summary"
           style={{ fontSize: 12, fontWeight: '700', color: bulkTooLong.length ? colors.danger : colors.textSecondary, marginBottom: 6 }}
         >
           {bulkTooLong.length
-            ? `${bulkTooLong.length} satır çok uzun — kısaltmadan eklenemez.`
+            ? `${bulkTooLong.length} kart çok uzun — kısaltmadan eklenemez.`
             : `${bulkLines.length} kart${bulkCourse ? ` • ${titleOf(bulkCourse)}` : ''}`}
         </Text>
+        {(bulkPlain > 0 || bulk.orphans.length > 0) && (
+          <Text
+            testID="admin-tip-bulk-warning"
+            style={{ fontSize: 12, color: colors.warning, lineHeight: 17, marginBottom: 6 }}
+          >
+            {[
+              bulkPlain > 0 ? `${bulkPlain} maddede “Cevap:” yok — düz bilgi olarak eklenir.` : '',
+              bulk.orphans.length > 0
+                ? `${bulk.orphans.length} “Cevap:” satırının üstünde soru yok — atlanır.`
+                : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+          </Text>
+        )}
       </AdminSheet>
 
       <AdminSheet
