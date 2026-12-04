@@ -26,6 +26,7 @@ import * as SecureStore from 'expo-secure-store';
 
 import { cloudTarget } from './supabaseConfig';
 import { SUPABASE_APP_CONFIG } from '../config/supabaseApp';
+import { passwordLengthError, passwordTooShort } from './passwordPolicy';
 
 /** GoTrue kökü: https://<ref>.supabase.co/auth/v1 */
 function authRoot(): string {
@@ -606,8 +607,8 @@ export function authErrorMessage(raw: string): string {
     return 'Oturum ya da public anahtar reddedildi. `npm run setup:supabase` ile hedefi yenile.';
   if (/for security purposes|recent login|required/i.test(lower))
     return 'Bu işlem için yeniden giriş yapman gerekiyor.';
-  if (/at least 6 characters|weak password/i.test(lower))
-    return 'Parola en az 6 karakter olmalı.';
+  if (/at least \d+ characters|weak password|password.*(short|length)/i.test(lower))
+    return passwordLengthError('Parola');
   if (/user not found|invalid email/i.test(lower)) return 'Bu e-posta ile kayıtlı bir hesap yok. Önce üye ol.';
   if (/network_request_failed/i.test(lower))
     return 'Supabase Auth sunucusuna ulaşılamadı. İnternet bağlantını kontrol et.';
@@ -802,6 +803,7 @@ export interface SignUpMeta {
 
 /** Üyelik = Auth hesabı + `members` satırı; bu fonksiyon yalnız hesabı açar. */
 export async function signUp(email: string, password: string, meta?: SignUpMeta): Promise<AuthResult> {
+  if (passwordTooShort(password)) return { ok: false, code: 'WEAK_PASSWORD', error: passwordLengthError('Parola') };
   await ensureAuthConfigLoaded();
   const cfg = resolveAuthConfig();
   if (!cfg)
@@ -874,6 +876,7 @@ export async function signIn(email: string, password: string): Promise<AuthResul
 
 /** Parola değişimi: önce Supabase Auth'ta güncelle, sonra üyeyi senkron tut. */
 export async function updatePassword(newPassword: string): Promise<AuthResult> {
+  if (passwordTooShort(newPassword)) return { ok: false, code: 'WEAK_PASSWORD', error: passwordLengthError('Yeni parola') };
   await ensureAuthConfigLoaded();
   const session = await restoreSession();
   if (!session) return { ok: false, code: 'NO_SESSION', error: 'Oturum bulunamadı.' };

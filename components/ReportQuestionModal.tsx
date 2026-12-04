@@ -28,6 +28,8 @@ interface Props {
   colors: ThemeColors;
   onClose: () => void;
   onRequestSignIn: () => void;
+  /** Hesabı olmayanlar için üye olma ekranı. */
+  onRequestSignUp: () => void;
 }
 
 type Phase = 'form' | 'sending' | 'done';
@@ -44,6 +46,7 @@ export const ReportQuestionModal: React.FC<Props> = ({
   colors,
   onClose,
   onRequestSignIn,
+  onRequestSignUp,
 }) => {
   const [reason, setReason] = useState<ReportReason | null>(null);
   const [message, setMessage] = useState('');
@@ -105,12 +108,22 @@ export const ReportQuestionModal: React.FC<Props> = ({
                   Hatalı soru bildirebilmek için giriş yapman gerekiyor. Böylece yönetici
                   düzelttiğinde kimin bildirdiği bilinir ve kötüye kullanım engellenir.
                 </Text>
-                <Pressable
-                  onPress={onRequestSignIn}
-                  style={[styles.primaryBtn, { backgroundColor: colors.primary }]}
-                >
-                  <Text style={styles.primaryBtnText}>Giriş yap</Text>
-                </Pressable>
+                <View style={styles.authRow}>
+                  <Pressable
+                    onPress={onRequestSignIn}
+                    style={[styles.primaryBtn, styles.authBtn, { backgroundColor: colors.primary }]}
+                    testID="report-sign-in"
+                  >
+                    <Text style={styles.primaryBtnText}>Giriş yap</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={onRequestSignUp}
+                    style={[styles.primaryBtn, styles.authBtn, styles.outlineBtn, { borderColor: colors.primary }]}
+                    testID="report-sign-up"
+                  >
+                    <Text style={[styles.primaryBtnText, { color: colors.primary }]}>Üye ol</Text>
+                  </Pressable>
+                </View>
               </View>
             ) : phase === 'done' ? (
               <View style={{ alignItems: 'center', gap: 10, paddingVertical: 6 }}>
@@ -318,6 +331,9 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontWeight: '700',
   },
+  authRow: { flexDirection: 'row', gap: 8 },
+  authBtn: { flex: 1 },
+  outlineBtn: { borderWidth: 1.5, backgroundColor: 'transparent' },
   primaryBtn: {
     paddingVertical: 13,
     paddingHorizontal: 18,

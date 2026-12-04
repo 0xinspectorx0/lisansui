@@ -43,6 +43,7 @@ import {
   AdminStat,
   AdminToggle,
 } from '../components/admin/ui';
+import { PASSWORD_HINT, passwordLengthError, passwordTooShort } from '../lib/passwordPolicy';
 
 type FilterId = 'all' | 'vip' | 'free' | 'pending' | 'blocked';
 
@@ -188,15 +189,15 @@ export const AdminMembershipScreen: React.FC = () => {
       vipExpiresAt: planExpiry(draft.plan, base.vipExpiresAt),
     };
     if (draft.isNew) {
-      if (draft.password.trim().length < 6) {
-        setNotice('Şifre en az 6 karakter olmalı.');
+      if (passwordTooShort(draft.password.trim())) {
+        setNotice(passwordLengthError('Şifre'));
         setSaving(false);
         return;
       }
       next.password = hashPassword(draft.password);
     } else if (draft.password.trim()) {
-      if (draft.password.trim().length < 6) {
-        setNotice('Yeni şifre en az 6 karakter olmalı.');
+      if (passwordTooShort(draft.password.trim())) {
+        setNotice(passwordLengthError('Yeni şifre'));
         setSaving(false);
         return;
       }
@@ -647,7 +648,7 @@ export const AdminMembershipScreen: React.FC = () => {
               value={draft.password}
               onChangeText={t => setDraft({ ...draft, password: t })}
               autoCapitalize="none"
-              placeholder="en az 6 karakter"
+              placeholder={PASSWORD_HINT}
               hint="Cihazda PBKDF2-SHA256 ile hash’lenir; düz metin Supabase’e gitmez."
             />
             <AdminSegmented

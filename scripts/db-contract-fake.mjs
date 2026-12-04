@@ -102,7 +102,7 @@ export function createFakeSupabase(opts = {}) {
     if (path.startsWith('/auth/v1/signup')) {
       const email = lower(body.email);
       if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) return json(400, { code: 400, msg: 'Email address is invalid' });
-      if ((body.password || '').length < 6) return json(400, { code: 400, msg: 'Password should be at least 6 characters' });
+      if ((body.password || '').length < 8) return json(400, { code: 400, msg: 'Password should be at least 8 characters' });
       if (users.has(email)) return json(400, { code: 400, error_code: 'user_already_registered', msg: 'User already registered' });
       const id = `00000000-0000-4000-8000-0000000000${String(++uidSeq).padStart(2, '0')}`;
       // token claims'i e-postayı TAŞIMALI: geçit oturumu JWT'den okuyor
@@ -136,7 +136,7 @@ export function createFakeSupabase(opts = {}) {
       const user = users.get(lower(a.email));
       if (!user) return json(401, { code: 401, msg: 'Web JWT has invalid audience' });
       if ((init?.method || 'GET').toUpperCase() === 'PUT') {
-        if ((body.password || '').length < 6) return json(400, { code: 400, msg: 'Password should be at least 6 characters' });
+        if ((body.password || '').length < 8) return json(400, { code: 400, msg: 'Password should be at least 8 characters' });
         user.password = body.password;
         return json(200, { id: user.id, email: user.email });
       }

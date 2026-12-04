@@ -199,7 +199,9 @@ head('\x1b[1m[1b] npm run setup:supabase — üç kopya da aynı değeri taşır
 /* ============================================================ [2] GoTrue */
 head('\x1b[1m[2] kayıt / giriş / token\x1b[0m');
 const weak = await A.signUp('ogrenci@ornek.com', '123');
-ok(weak.ok === false && /en az 6 karakter/.test(weak.error || ''), 'zayıf parola Türkçe mesajla reddedildi', weak.error);
+ok(weak.ok === false && /en az 8 karakter/.test(weak.error || ''), 'zayıf parola Türkçe mesajla reddedildi', weak.error);
+const seven = await A.signUp('ogrenci@ornek.com', 'Abcdef1');
+ok(seven.ok === false && /en az 8 karakter/.test(seven.error || ''), '7 karakterlik parola reddedildi (en az 8)', seven.error);
 const badMail = await A.signUp('ogrenci-at-example', 'GoodPass1');
 ok(badMail.ok === false, 'bozuk e-posta reddedildi', JSON.stringify(badMail).slice(0, 120));
 const up = await A.signUp('ogrenci@ornek.com', 'GoodPass1');

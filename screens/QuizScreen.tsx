@@ -505,6 +505,10 @@ export const QuizScreen: React.FC<Props> = ({ route, navigation }) => {
           setReportVisible(false);
           navigation.navigate('Auth', { mode: 'giris' });
         }}
+        onRequestSignUp={() => {
+          setReportVisible(false);
+          navigation.navigate('Auth', { mode: 'uye-ol' });
+        }}
       />
 
       {/* Clean Exit / Finish Early Modal */}
