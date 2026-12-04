@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { useNavigation } from '@react-navigation/native';
@@ -16,6 +16,8 @@ import {
   type CopyResult,
 } from '../lib/contentCopy';
 import { useAdmin } from '../lib/AdminContext';
+import { formatRecoverySummary } from '../lib/localRecovery';
+import { COURSES } from '../lib/theme';
 import { useApp } from '../lib/AppContext';
 import { ThemePreference } from '../lib/theme';
 import {
@@ -45,7 +47,26 @@ export const AdminSettingsScreen: React.FC = () => {
   const [dataSheet, setDataSheet] = useState<'export' | 'import' | null>(null);
   const [importDraft, setImportDraft] = useState('');
   const [importMsg, setImportMsg] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<'content' | 'all' | null>(null);
+  const [confirm, setConfirm] = useState<'content' | 'all' | 'recover' | null>(null);
+  const recoveryPlan = React.useMemo(() => admin.localRecoveryPlan(), [admin, admin.state]);
+  const [recoverBusy, setRecoverBusy] = useState<{ done: number; total: number } | null>(null);
+  const [recoverResult, setRecoverResult] = useState<string | null>(null);
+  /** Web: tüm yönetim verisini (içerik kopyası dahil) dosya olarak indirir. */
+  const downloadBackup = () => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') {
+      setDataSheet('export');
+      return;
+    }
+    const blob = new Blob([admin.exportJson()], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `kpss-panel-yedek-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
   /* eski projeden içerik kopyalama (terminal gerekmez) */
   const [copySrc, setCopySrc] = useState(LEGACY_SOURCE.url);
   const [copyPlan, setCopyPlan] = useState<CopyPlan | null>(null);
@@ -463,6 +484,49 @@ export const AdminSettingsScreen: React.FC = () => {
           />
         </AdminCard>
 
+        {/* Kurtarma: buluttaki içerik silindiyse cihazdaki kopyadan geri yükle */}
+        <AdminSectionTitle
+          label="Kurtarma"
+          hint="Buluttaki konu/soru silindiyse, içeriği eklediğin cihazdaki kopyadan geri yükle"
+        />
+        <AdminCard>
+          <Text style={[styles.dataHint, { color: colors.textSecondary, marginTop: 0 }]} testID="recovery-summary">
+            {formatRecoverySummary(recoveryPlan, id => COURSES[id]?.title ?? id)}
+          </Text>
+          <View style={styles.dataRow}>
+            <AdminButton
+              small
+              tone="neutral"
+              icon="save-outline"
+              label="Yedeği dosyaya indir"
+              onPress={downloadBackup}
+              flex
+            />
+            <AdminButton
+              small
+              tone="success"
+              icon="cloud-upload-outline"
+              label={
+                recoverBusy
+                  ? `Yükleniyor… ${recoverBusy.done}/${recoverBusy.total}`
+                  : 'Cihazdaki kopyayı buluta yükle'
+              }
+              disabled={!!recoverBusy || (!recoveryPlan.topicCount && !recoveryPlan.tips.length)}
+              onPress={() => setConfirm('recover')}
+              flex
+            />
+          </View>
+          {recoverResult ? (
+            <Text style={[styles.dataHint, { color: colors.textSecondary }]} testID="recovery-result">
+              {recoverResult}
+            </Text>
+          ) : null}
+          <Text style={[styles.dataHint, { color: colors.textMuted }]}>
+            Önce “Yedeği dosyaya indir” ile kopyayı sakla. Kurtarma bitene kadar “Yerel düzenlemeleri sil” ve
+            “Tüm yönetim verisini sıfırla” düğmelerine basma, tarayıcı verilerini temizleme — kopya silinir.
+          </Text>
+        </AdminCard>
+
         {/* Data */}
         <AdminSectionTitle label="Veri" hint="Yedeğini al, başka cihaza taşı" />
         <AdminCard>
@@ -578,6 +642,30 @@ export const AdminSettingsScreen: React.FC = () => {
           hint={importMsg || 'Tüm alanları geçerli bir AdminState JSON’u olacak şekilde yapıştır.'}
         />
       </AdminSheet>
+
+      <AdminConfirm
+        visible={confirm === 'recover'}
+        title="Cihazdaki kopya buluta yüklensin mi?"
+        confirmLabel="Buluta yükle"
+        message={`${formatRecoverySummary(recoveryPlan, id => COURSES[id]?.title ?? id)}\n\nAynı adlı konular buluttaysa bu cihazdaki soru listesiyle değiştirilir. Diğer konulara dokunulmaz.`}
+        onCancel={() => setConfirm(null)}
+        onConfirm={async () => {
+          setConfirm(null);
+          setRecoverResult(null);
+          setRecoverBusy({ done: 0, total: recoveryPlan.topicCount + (recoveryPlan.tips.length ? 1 : 0) });
+          try {
+            const res = await admin.restoreLocalContentToCloud((done, total) => setRecoverBusy({ done, total }));
+            setRecoverResult(
+              `${res.topics} konu, ${res.questions} soru${res.tips ? `, ${res.tips} hap bilgi` : ''} buluta yüklendi.` +
+                (res.failed.length ? `\nYazılamayan ${res.failed.length}: ${res.failed.slice(0, 5).join(' · ')}` : '')
+            );
+          } catch (e) {
+            setRecoverResult(`Kurtarma durdu: ${(e as Error).message}`);
+          } finally {
+            setRecoverBusy(null);
+          }
+        }}
+      />
 
       <AdminConfirm
         visible={confirm === 'content'}

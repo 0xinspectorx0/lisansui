@@ -58,6 +58,7 @@ import {
 } from './cloudWrite';
 import { useApp } from './AppContext';
 import { encodeTip } from './tipCourse';
+import { buildRecoveryPlan, type RecoveryPlan } from './localRecovery';
 
 export type VipGateKey = keyof AdminSettings['vipGates'];
 export type FeatureKey = keyof AdminSettings['featureFlags'];
@@ -183,6 +184,12 @@ interface AdminContextValue {
   cloudWrite: CloudWriteStatus;
   /** Hatalı yazıları aynı işlerle yeniden dener. */
   retryCloudWrites: () => Promise<{ retried: number; ok: number }>;
+  /** Kurtarma: bu cihazdaki içerik kopyasının planı (konular, sorular, hap bilgiler). */
+  localRecoveryPlan: () => RecoveryPlan;
+  /** Kurtarma: bu cihazdaki içerik kopyasını buluta yazar. */
+  restoreLocalContentToCloud: (
+    onProgress?: (done: number, total: number) => void
+  ) => Promise<{ topics: number; questions: number; tips: number; failed: string[] }>;
   /** Üyelik politikası nereden okundu: bulut mu, yalnız bu cihaz mı. */
   policySource: 'unknown' | 'cloud' | 'device' | 'denied';
   /** `meta/membership_policy` belgesini yeniden okuyup uygular. */
@@ -991,6 +998,58 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const retryCloudWrites = useCallback(() => retryFailedWrites(), []);
 
+  const localRecoveryPlan = useCallback(
+    () => buildRecoveryPlan(getAdminState().content, ALL_COURSE_IDS),
+    []
+  );
+
+  /**
+   * Kurtarma: buluttaki içerik silindiğinde, içeriği ekleyen cihazda kalan konu
+   * ve soru listelerini buluta geri yazar. Her konu sırayla yazılır; sonuç
+   * (başarısız olanlar dahil) döner. Hap bilgiler yalnız cihazda kopya varsa yazılır.
+   */
+  const restoreLocalContentToCloud = useCallback(
+    async (onProgress?: (done: number, total: number) => void) => {
+      const plan = buildRecoveryPlan(getAdminState().content, ALL_COURSE_IDS);
+      const failed: string[] = [];
+      let topics = 0;
+      let questions = 0;
+      let done = 0;
+      const total = plan.topicCount + (plan.tips.length ? 1 : 0);
+      for (const course of plan.courses) {
+        pushCourseDoc(course.courseId);
+        for (const t of course.topics) {
+          const res = t.questions
+            ? await writeTopicDoc(course.courseId, t.topic.docId, t.topic, t.questions, t.order)
+            : await writeTopicMeta(course.courseId, t.topic.docId, t.topic, t.order);
+          if (res.ok) {
+            topics++;
+            questions += t.questions?.length || 0;
+          } else {
+            failed.push(`${course.courseId} › ${t.topic.name}: ${res.error || 'yazılamadı'}`);
+          }
+          onProgress?.(++done, total);
+        }
+      }
+      let tips = 0;
+      if (plan.tips.length) {
+        const res = await writeTipsDoc(plan.tips);
+        if (res.ok) tips = plan.tips.length;
+        else failed.push(`Hap bilgiler: ${res.error || 'yazılamadı'}`);
+        onProgress?.(++done, total);
+      }
+      touch({
+        icon: 'cloud-upload-outline',
+        label: `Kurtarma: ${topics} konu, ${questions} soru buluta geri yüklendi`,
+      });
+      clearKpssCaches();
+      await refreshAllCourses();
+      await refreshTips();
+      return { topics, questions, tips, failed };
+    },
+    [pushCourseDoc, touch, refreshAllCourses, refreshTips]
+  );
+
   const pushMembershipPolicy = useCallback(() => {
     const st = getAdminState().settings;
     void writeMembershipPolicy({ ...st.membership, registrationOpen: st.registrationOpen });
@@ -1181,6 +1240,8 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       patchSettings,
       cloudWrite,
       retryCloudWrites,
+      localRecoveryPlan,
+      restoreLocalContentToCloud,
       policySource,
       pullMembershipPolicy,
       pushMembershipPolicy,
@@ -1245,6 +1306,8 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       patchSettings,
       cloudWrite,
       retryCloudWrites,
+      localRecoveryPlan,
+      restoreLocalContentToCloud,
       policySource,
       pullMembershipPolicy,
       pushMembershipPolicy,
