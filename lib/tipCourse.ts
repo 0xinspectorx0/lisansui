@@ -5,6 +5,10 @@
  * metnin başına eklenen görünmez bir etiketle saklanır:
  *
  *   "[ders:tarih] Kurtuluş Savaşı’nın ilk cepheleri: Güney (Kilikya), Doğu, Sarıkamış"
+ *   "[ders:tarih|konu:admin_mhx1k2] Kaşgarlı Mahmut … karşılamıştır?\nCevap: Olgunluk çağı"
+ *
+ * `konu:` isteğe bağlıdır ve dersin konularından birinin docId’sidir (konu adı
+ * değişse de kart bağlı kalır). Kartın üstünde konunun adı gösterilir.
  *
  * Etiket kullanıcıya hiçbir zaman gösterilmez (tipText). Etiketi olmayan eski
  * maddeler "Genel" destesinde görünür; yönetici panelinden derse atanabilir.
@@ -22,18 +26,19 @@ export const GENERAL_DECK_TITLE = 'Genel';
 /** Tüm derslerin karışık destesi (kullanıcı tarafı). */
 export const MIXED_DECK = 'karisik';
 
-const PREFIX_RE = /^\[ders:([a-z0-9_-]{1,32})\]\s*/i;
+const PREFIX_RE = /^\[ders:([a-z0-9_-]{1,32})(?:\|konu:([A-Za-z0-9_.-]{1,64}))?\]\s*/i;
 
 export interface DecodedTip {
   courseId: string | null;
+  topicId: string | null;
   text: string;
 }
 
 export function decodeTip(raw: string): DecodedTip {
   const s = String(raw ?? '');
   const m = PREFIX_RE.exec(s);
-  if (!m) return { courseId: null, text: s.trim() };
-  return { courseId: m[1].toLowerCase(), text: s.slice(m[0].length).trim() };
+  if (!m) return { courseId: null, topicId: null, text: s.trim() };
+  return { courseId: m[1].toLowerCase(), topicId: m[2] || null, text: s.slice(m[0].length).trim() };
 }
 
 /** Ekranda gösterilecek metin (ders etiketi olmadan). */
@@ -50,21 +55,39 @@ export function tipCourseOf(raw: string): string | null {
   return decodeTip(raw).courseId;
 }
 
-/** Metni verilen derse bağlar; metindeki eski etiket (varsa) atılır. */
-export function encodeTip(courseId: string | null | undefined, text: string): string {
+export function tipTopicOf(raw: string): string | null {
+  return decodeTip(raw).topicId;
+}
+
+/** Görünmez etiket (sonundaki boşluk dahil); ders yoksa boş. Konu yalnız dersle birlikte yazılır. */
+export function tipPrefix(courseId: string | null | undefined, topicId?: string | null): string {
+  if (!courseId) return '';
+  return topicId ? `[ders:${courseId}|konu:${topicId}] ` : `[ders:${courseId}] `;
+}
+
+/** Metni verilen derse (ve isteğe bağlı konuya) bağlar; metindeki eski etiket (varsa) atılır. */
+export function encodeTip(
+  courseId: string | null | undefined,
+  text: string,
+  topicId?: string | null
+): string {
   const body = tipText(text);
   if (!body) return '';
-  return courseId ? `[ders:${courseId}] ${body}` : body;
+  return `${tipPrefix(courseId, topicId)}${body}`;
 }
 
 /** Buluta yazılacak toplam uzunluk (etiket dahil). */
-export function encodedTipLength(courseId: string | null | undefined, text: string): number {
-  return encodeTip(courseId, text).length;
+export function encodedTipLength(
+  courseId: string | null | undefined,
+  text: string,
+  topicId?: string | null
+): number {
+  return encodeTip(courseId, text, topicId).length;
 }
 
-/** Ders başına izin verilen en uzun metin (etiket payı düşülmüş). */
-export function maxTipTextLength(courseId: string | null | undefined): number {
-  return TIP_MAX_LENGTH - (courseId ? `[ders:${courseId}] `.length : 0);
+/** Ders/konu başına izin verilen en uzun metin (etiket payı düşülmüş). */
+export function maxTipTextLength(courseId: string | null | undefined, topicId?: string | null): number {
+  return TIP_MAX_LENGTH - tipPrefix(courseId, topicId).length;
 }
 
 /**

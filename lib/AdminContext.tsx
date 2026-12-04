@@ -129,7 +129,8 @@ interface AdminContextValue {
   /** İki maddenin yerini değiştirir (ders içi sıralama). */
   swapTips: (a: number, b: number) => void;
   /** Verilen maddeleri bir derse taşır (null → ders seçilmemiş). */
-  setTipsCourse: (indices: number[], courseId: string | null) => void;
+  /** Maddeleri derse (ve isteğe bağlı konuya) taşır; konu verilmezse konusu kalkar. */
+  setTipsCourse: (indices: number[], courseId: string | null, topicId?: string | null) => void;
   restoreTips: () => Promise<void>;
 
   /* users */
@@ -774,12 +775,12 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const setTipsCourse = useCallback(
-    (indices: number[], courseId: string | null) => {
+    (indices: number[], courseId: string | null, topicId?: string | null) => {
       const set = new Set(indices);
       if (!set.size) return;
-      mutateTips(list => list.map((t, i) => (set.has(i) ? encodeTip(courseId, t) || t : t)), {
+      mutateTips(list => list.map((t, i) => (set.has(i) ? encodeTip(courseId, t, topicId) || t : t)), {
         icon: 'swap-horizontal-outline',
-        label: `${set.size} hap bilgi derse taşındı`,
+        label: `${set.size} hap bilgi ${topicId ? 'konuya' : 'derse'} taşındı`,
       });
     },
     [mutateTips]

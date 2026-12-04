@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { COURSES, COURSE_LIST } from './theme';
 import { useAdmin } from './AdminContext';
-import type { CourseId } from './types';
+import type { CourseId, TopicMeta } from './types';
 
 export interface TipCourse {
   id: CourseId;
@@ -30,6 +30,14 @@ export function useTipCourses() {
       knownIds: courses.map(c => c.id as string),
       hiddenIds: admin.hiddenCourses as string[],
       titleOf: (id: string) => courses.find(c => c.id === id)?.title ?? 'Genel',
+      /** Dersin konuları (yöneticinin sırası, panel taslağı dahil). */
+      topicsOf: (courseId: string | null | undefined): TopicMeta[] =>
+        courseId && COURSES[courseId as CourseId] ? admin.topicsFor(courseId as CourseId) : [],
+      /** Kartın konusunun adı; konu yoksa ya da silinmişse null. */
+      topicTitleOf: (courseId: string | null | undefined, topicId: string | null | undefined): string | null => {
+        if (!courseId || !topicId || !COURSES[courseId as CourseId]) return null;
+        return admin.topicsFor(courseId as CourseId).find(t => t.docId === topicId)?.name ?? null;
+      },
     };
-  }, [admin.courseOrder, admin.courseTitle, admin.hiddenCourses]);
+  }, [admin.courseOrder, admin.courseTitle, admin.hiddenCourses, admin.topicsFor]);
 }
