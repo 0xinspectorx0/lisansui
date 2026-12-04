@@ -19,20 +19,31 @@ import { VipLockedScreen, useVipLocked } from '../components/admin/VipGate';
 import { useApp } from '../lib/AppContext';
 import { TipFlashcard } from '../components/TipFlashcard';
 import { parseTipCard } from '../lib/tipCard';
+import { useMembership } from '../lib/MembershipContext';
+import { GUEST_TIP_LIMIT, hiddenTipCount, tipsVisibleTo } from '../lib/tipAccess';
+import { useNavigation } from '@react-navigation/native';
 
 type ViewMode = 'card' | 'list';
 type TipFilter = 'all' | 'unlearned' | 'saved';
 
 export const TipsScreen: React.FC = () => {
   const { colors } = useAppTheme();
+  const navigation = useNavigation<any>();
+  const { signedIn } = useMembership();
   const {
-    dailyTips,
+    dailyTips: allTips,
     learnedTips,
     savedTips,
     toggleTipLearned,
     toggleTipSaved,
     refreshTips,
   } = useApp();
+
+  // Üye olmayanlar yalnız ilk GUEST_TIP_LIMIT kartı görür.
+  const dailyTips = useMemo(() => tipsVisibleTo(allTips, signedIn), [allTips, signedIn]);
+  const lockedCount = hiddenTipCount(allTips, signedIn);
+  const goSignUp = () => navigation.navigate('Auth', { mode: 'uye-ol' });
+  const goSignIn = () => navigation.navigate('Auth', { mode: 'giris' });
 
   const [viewMode, setViewMode] = useState<ViewMode>('card');
   const [filter, setFilter] = useState<TipFilter>('all');
@@ -92,6 +103,41 @@ export const TipsScreen: React.FC = () => {
       setCardIndex(prev => prev + 1);
     }
   };
+
+  const guestBanner =
+    lockedCount > 0 ? (
+      <View
+        testID="tips-guest-banner"
+        style={[styles.guestBanner, { backgroundColor: colors.primarySoft, borderColor: colors.primary }]}
+      >
+        <View style={styles.guestBannerHead}>
+          <Ionicons name="lock-closed" size={16} color={colors.primary} />
+          <Text style={[styles.guestBannerTitle, { color: colors.text }]}>
+            {lockedCount} hap bilgi daha seni bekliyor
+          </Text>
+        </View>
+        <Text style={[styles.guestBannerText, { color: colors.textSecondary }]}>
+          Üye olmadan yalnız {GUEST_TIP_LIMIT} kart görebilirsin. Ücretsiz üye olup tüm{' '}
+          {allTips.length} hap bilgiye eriş.
+        </Text>
+        <View style={styles.guestBannerActions}>
+          <Pressable
+            onPress={goSignUp}
+            style={[styles.guestPrimary, { backgroundColor: colors.primary }]}
+            accessibilityRole="button"
+          >
+            <Text style={styles.guestPrimaryText}>Üye ol</Text>
+          </Pressable>
+          <Pressable
+            onPress={goSignIn}
+            style={[styles.guestSecondary, { borderColor: colors.primary }]}
+            accessibilityRole="button"
+          >
+            <Text style={[styles.guestSecondaryText, { color: colors.primary }]}>Giriş yap</Text>
+          </Pressable>
+        </View>
+      </View>
+    ) : null;
 
   const vipLock = useVipLocked('tips');
   if (vipLock) {
@@ -236,6 +282,7 @@ export const TipsScreen: React.FC = () => {
               >
                 <Text style={styles.resetFilterText}>Tüm Bilgilere Dön</Text>
               </Pressable>
+              {guestBanner}
             </View>
           ) : (
             <>
@@ -295,6 +342,7 @@ export const TipsScreen: React.FC = () => {
                   <Ionicons name="arrow-forward" size={20} color="#FFFFFF" />
                 </Pressable>
               </View>
+              {guestBanner}
             </>
           )}
         </ScrollView>
@@ -334,6 +382,7 @@ export const TipsScreen: React.FC = () => {
                 tintColor={colors.primary}
               />
             }
+            ListFooterComponent={guestBanner}
             ListEmptyComponent={
               <View style={styles.emptyListBox}>
                 <Ionicons
@@ -596,6 +645,57 @@ const styles = StyleSheet.create({
   },
   listSave: {
     marginTop: 1,
+  },
+  guestBanner: {
+    marginTop: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 14,
+    gap: 8,
+    alignSelf: 'stretch',
+  },
+  guestBannerHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  guestBannerTitle: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  guestBannerText: {
+    fontSize: 12.5,
+    lineHeight: 18,
+  },
+  guestBannerActions: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 2,
+  },
+  guestPrimary: {
+    flex: 1,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  guestPrimaryText: {
+    color: '#FFFFFF',
+    fontSize: 13.5,
+    fontWeight: '800',
+  },
+  guestSecondary: {
+    flex: 1,
+    height: 40,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  guestSecondaryText: {
+    fontSize: 13.5,
+    fontWeight: '800',
   },
   emptyListBox: {
     paddingVertical: 56,
