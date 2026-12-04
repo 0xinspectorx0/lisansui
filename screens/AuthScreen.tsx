@@ -15,6 +15,7 @@ import { requestPersonalReload, waitForPersonalLoad } from '../lib/personalLoadB
 import { AuthRouteMode } from '../lib/types';
 import { AdminButton, AdminCard, AdminField, AdminSectionTitle } from '../components/admin/ui';
 import { CloudStatusBanner } from '../components/membership/ui';
+import { MIN_PASSWORD_LENGTH, PASSWORD_HINT, passwordLengthError, passwordTooShort } from '../lib/passwordPolicy';
 
 type Mode = 'signin' | 'signup' | 'forgot' | 'recovery';
 
@@ -167,8 +168,8 @@ export const AuthScreen: React.FC = () => {
     setLocalError(null);
     setLocalNotice(null);
     membership.clearError();
-    if ((newPassword || '').length < 6) {
-      setLocalError('Yeni parola en az 6 karakter olmalı.');
+    if (passwordTooShort(newPassword)) {
+      setLocalError(passwordLengthError('Yeni parola'));
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -342,7 +343,7 @@ export const AuthScreen: React.FC = () => {
                   onChangeText={setNewPassword}
                   autoCapitalize="none"
                   secureTextEntry
-                  placeholder="En az 6 karakter"
+                  placeholder={`En az ${MIN_PASSWORD_LENGTH} karakter`}
                 />
                 <AdminField
                   label="Yeni parola (tekrar)"
@@ -402,6 +403,17 @@ export const AuthScreen: React.FC = () => {
                   onPress={() => switchMode('signin')}
                   style={{ alignSelf: 'flex-start', marginTop: 6 }}
                 />
+                {canSignUp ? (
+                  <AdminButton
+                    small
+                    tone="ghost"
+                    icon="person-add-outline"
+                    label="Hesabın yok mu? Üye ol"
+                    disabled={busy}
+                    onPress={() => switchMode('signup')}
+                    style={{ alignSelf: 'flex-start' }}
+                  />
+                ) : null}
               </>
             ) : (
               <>
@@ -422,7 +434,7 @@ export const AuthScreen: React.FC = () => {
                   onChangeText={setPassword}
                   autoCapitalize="none"
                   secureTextEntry
-                  placeholder="en az 6 karakter"
+                  placeholder={PASSWORD_HINT}
                   hint={
                     mode === 'signup'
                       ? 'Kayıt olduktan sonra e-posta adresinize bir onay bağlantısı gönderilir.'
@@ -529,14 +541,6 @@ export const AuthScreen: React.FC = () => {
             </AdminCard>
           )}
 
-          <View style={styles.footNote}>
-            <Ionicons name="information-circle-outline" size={14} color={colors.textMuted} />
-            <Text style={[styles.footText, { color: colors.textMuted }]}>
-              Kayıt olduktan sonra gelen onay mailindeki bağlantıya tıklayarak hesabınızı aktif
-              edebilirsiniz. VIP durumu da Supabase’de tutulur, yönetici panelinden verilen VIP
-              anında geçerli olur.
-            </Text>
-          </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -558,6 +562,4 @@ const styles = StyleSheet.create({
   noticeBox: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, padding: 12, borderRadius: 12, borderWidth: 1, marginBottom: 12 },
   errorBox: { flexDirection: 'row', alignItems: 'flex-start', gap: 7, padding: 10, borderRadius: 12, borderWidth: 1, marginBottom: 12 },
   quota: { fontSize: 11.5, lineHeight: 16, marginTop: 10, textAlign: 'center' },
-  footNote: { flexDirection: 'row', gap: 6, marginTop: 14, alignItems: 'flex-start' },
-  footText: { flex: 1, fontSize: 11.5, lineHeight: 17 },
 });

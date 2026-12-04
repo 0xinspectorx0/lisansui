@@ -20,6 +20,7 @@ import {
   AdminSheet,
 } from '../components/admin/ui';
 import { CloudStatusBanner, MembershipCta, QuotaList } from '../components/membership/ui';
+import { PASSWORD_HINT, passwordTooShort } from '../lib/passwordPolicy';
 
 export const ProfileScreen: React.FC = () => {
   const { colors } = useAppTheme();
@@ -234,7 +235,7 @@ export const ProfileScreen: React.FC = () => {
             <AdminButton
               label="Güncelle"
               icon="key-outline"
-              disabled={busy || pwNext.length < 6}
+              disabled={busy || passwordTooShort(pwNext)}
               onPress={async () => {
                 const res = await membership.changePassword(pwCurrent, pwNext);
                 if (res.ok) setPwSheet(false);
@@ -245,7 +246,7 @@ export const ProfileScreen: React.FC = () => {
         }
       >
         <AdminField label="Mevcut parola" value={pwCurrent} onChangeText={setPwCurrent} />
-        <AdminField label="Yeni parola" value={pwNext} onChangeText={setPwNext} hint="en az 6 karakter — doğrulayıcı cihazda üretilir, buluta hash+tuz yazılır" multiline={false} />
+        <AdminField label="Yeni parola" value={pwNext} onChangeText={setPwNext} hint={`${PASSWORD_HINT} — doğrulayıcı cihazda üretilir, buluta hash+tuz yazılır`} multiline={false} />
       </AdminSheet>
 
       <AdminSheet

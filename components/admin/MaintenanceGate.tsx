@@ -40,6 +40,13 @@ export const AdminMaintenanceGate: React.FC<{ children: React.ReactNode }> = ({ 
             onPress={() => navigation.navigate('Auth', { mode: 'giris' })}
             flex
           />
+          <AdminButton
+            label="Üye ol"
+            icon="person-add-outline"
+            tone="neutral"
+            onPress={() => navigation.navigate('Auth', { mode: 'uye-ol' })}
+            flex
+          />
         </View>
         <Text style={[styles.kicker, { color: colors.textMuted }]}>
           Çalışmaların (deneme, favori, hata defteri) güvende — bakım bitince devam edersin.

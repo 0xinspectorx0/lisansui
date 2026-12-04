@@ -49,6 +49,7 @@ import {
 import { setTestCompletionListener, useApp } from './AppContext';
 import { useAdmin } from './AdminContext';
 import { bindMember, resetUserDataStatus } from './userDataSync';
+import { passwordLengthError, passwordTooShort } from './passwordPolicy';
 
 const SESSION_KEY = '@kpss_session_member_v1';
 const MEMBER_CACHE_KEY = '@kpss_member_cache_v1';
@@ -379,8 +380,8 @@ export const MembershipProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         setError('Geçerli bir e-posta adresi gir.');
         return { ok: false, reason: 'email' };
       }
-      if ((input.password || '').length < 6) {
-        setError('Parola en az 6 karakter olmalı.');
+      if (passwordTooShort(input.password)) {
+        setError(passwordLengthError('Parola'));
         return { ok: false, reason: 'password' };
       }
       if (!input.displayName.trim()) {
@@ -732,8 +733,8 @@ export const MembershipProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const completePasswordRecovery = useCallback<MembershipContextValue['completePasswordRecovery']>(
     async newPassword => {
       setError(null);
-      if ((newPassword || '').length < 6) {
-        const msg = 'Yeni parola en az 6 karakter olmalı.';
+      if (passwordTooShort(newPassword)) {
+        const msg = passwordLengthError('Yeni parola');
         setError(msg);
         return { ok: false, error: msg };
       }
@@ -807,8 +808,8 @@ export const MembershipProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     async (current0, next0) => {
       const current = memberRef.current;
       if (!current) return { ok: false, reason: 'nosession' };
-      if ((next0 || '').length < 6) {
-        setError('Yeni parola en az 6 karakter olmalı.');
+      if (passwordTooShort(next0)) {
+        setError(passwordLengthError('Yeni parola'));
         return { ok: false, reason: 'short' };
       }
       await auth.ensureAuthConfigLoaded();

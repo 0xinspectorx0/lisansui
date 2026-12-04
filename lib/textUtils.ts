@@ -101,6 +101,11 @@ export function shuffleQuestionOrder<T extends Question>(
     // Önceki giriş varsa ondan farklı olsun; ilk girişte kaynak (havuz) sırasından.
     const avoid = previous ?? source;
     if (sig !== avoid || new Set(keys).size < keys.length) break;
+    if (attempt === 7) {
+      // Rastgele denemeler hep aynı sırayı verdiyse (2 soruda 1/256) bir kaydır:
+      // kimlikler benzersizken kaydırılmış sıra kesinlikle farklıdır.
+      out = [...out.slice(1), out[0]];
+    }
   }
   if (lastOrderBySet.size >= LAST_ORDER_LIMIT) {
     const oldest = lastOrderBySet.keys().next().value;

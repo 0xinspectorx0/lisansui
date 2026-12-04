@@ -46,7 +46,8 @@ for (const n of [2, 3, 5, 20]) {
     prev = s;
     seen.add(s);
   }
-  if (n >= 5) assert.ok(seen.size >= 25, `n=${n}: girişler çeşitli (${seen.size}/30 farklı)`);
+  // 5 soruda 120 olası sıra: 30 girişte beklenen ~26,6 farklı sıra; 20 eşiği şansa bağlı kalmaz.
+  if (n >= 5) assert.ok(seen.size >= 20, `n=${n}: girişler çeşitli (${seen.size}/30 farklı)`);
 }
 
 /* 3) prepareQuizQuestions varsayılan olarak karıştırır; cevap anahtarı korunur. */
