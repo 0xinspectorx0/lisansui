@@ -1097,7 +1097,7 @@ export const AdminQuestionsScreen: React.FC = () => {
       <AdminConfirm
         visible={confirm?.type === 'dups'}
         title={`${dupIds.length} yinelenen soru silinsin mi?`}
-        message={`Aynı soru metni birden fazla kez duruyor. İlk kayıt korunur, ${dupIds.length} tekrar kayıt “${
+        message={`Kökü, şıkları ve doğru cevabı birebir aynı olan sorular birden fazla kez duruyor. Yalnız kökü aynı olanlara dokunulmaz. İlk kayıt korunur, ${dupIds.length} tekrar kayıt “${
           currentTopic ? currentTopic.name : docId
         }” havuzundan kaldırılır.`}
         confirmLabel={deleteBusy ? 'Ayıklanıyor…' : 'Tekrarları sil'}
