@@ -450,14 +450,10 @@ export const AdminSettingsScreen: React.FC = () => {
               patchSettings({ quizDefaults: { ...settings.quizDefaults, questionCount: v } })
             }
           />
-          <AdminToggle
-            icon="shuffle"
-            label="Test sorularını karıştır"
-            value={settings.quizDefaults.shuffleQuestions}
-            onValueChange={v =>
-              patchSettings({ quizDefaults: { ...settings.quizDefaults, shuffleQuestions: v } })
-            }
-          />
+          <Text style={{ fontSize: 12, color: colors.textMuted, lineHeight: 17, marginBottom: 12 }}>
+            Test soruları her girişte karışık sırayla gelir (aynı teste tekrar girildiğinde sıra bir
+            öncekiyle aynı olmaz).
+          </Text>
           <AdminField
             label="Sınav tarihi override"
             value={settings.examDateOverride || ''}

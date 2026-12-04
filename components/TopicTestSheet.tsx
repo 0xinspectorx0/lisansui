@@ -12,7 +12,7 @@ import {
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Question, TestResult, TopicMeta } from '../lib/types';
 import { useAppTheme } from '../lib/theme';
-import { formatNet } from '../lib/textUtils';
+import { formatNet, shuffleArray } from '../lib/textUtils';
 import { ModalFrame } from './ModalFrame';
 
 const DEFAULT_QUESTIONS_PER_TEST = 20;
@@ -235,9 +235,10 @@ export const TopicTestSheet: React.FC<TopicTestSheetProps> = ({
                       onRequestMembership?.();
                       return;
                     }
-                    const mixedSlice = [...questions]
-                      .sort(() => Math.random() - 0.5)
-                      .slice(0, Math.max(5, questionsPerTest));
+                    const mixedSlice = shuffleArray(questions).slice(
+                      0,
+                      Math.max(5, questionsPerTest)
+                    );
                     onSelectTest({
                       questions: mixedSlice,
                       totalTests: batches.length,

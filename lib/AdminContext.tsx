@@ -42,6 +42,7 @@ import {
 } from './adminStore';
 import { fetchTopicQuestions, clearKpssCaches } from './kpssApi';
 import { COURSES } from './theme';
+import { shuffleArray } from './textUtils';
 import {
   getCloudWriteStatus,
   readMembershipPolicy,
@@ -563,7 +564,7 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const shuffleQuestions = useCallback(
     (courseId: CourseId, docId: string) => {
-      editList(courseId, docId, list => [...list].sort(() => Math.random() - 0.5), {
+      editList(courseId, docId, list => shuffleArray(list), {
         icon: 'shuffle',
         label: 'Soru sırası karıştırıldı',
       });

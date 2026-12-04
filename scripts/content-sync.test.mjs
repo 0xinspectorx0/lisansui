@@ -8,7 +8,7 @@ const mocks = {
   './cloudApi': `export const readDocument = (...a) => globalThis.readDoc(...a); export const listDocuments = (...a) => globalThis.listDocs(...a);`,
   './adminStore': `export const applyAdminQuestions = (_c,_t,q) => [{id:'draft'}, ...q]; export const applyAdminTopics = (_c,t) => [{docId:'draft'}, ...t];`,
   './seedData': `export const FALLBACK_QUESTIONS = {tarih: []}; export const INITIAL_TOPIC_CATALOG = {tarih: []}; export const INITIAL_DAILY_TIPS = [];`,
-  './textUtils': `export const cleanKpssText = x => x; export const cleanOptionText = x => x;`,
+  './textUtils': `export const cleanKpssText = x => x; export const cleanOptionText = x => x; export const shuffleArray = x => [...x];`,
 };
 const bundle = await build({entryPoints:['lib/kpssApi.ts'],bundle:true,platform:'node',format:'cjs',write:false,plugins:[{name:'mock',setup(b){
   b.onResolve({filter:/.*/}, a => Object.hasOwn(mocks,a.path) ? {path:a.path,namespace:'mock'} : null);
