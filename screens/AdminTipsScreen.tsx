@@ -31,6 +31,7 @@ import {
   AdminSheet,
 } from '../components/admin/ui';
 import { AdminGate } from '../components/admin/AdminGate';
+import { TipTopicCarpet } from '../components/TipTopicCarpet';
 
 /** Ders süzgecinde “konu seçilmemiş” seçeneği. */
 const NO_TOPIC = '__konusuz__';
@@ -101,6 +102,9 @@ export const AdminTipsScreen: React.FC = () => {
   const filterTopics = courseSelected ? topicsOf(courseFilter) : [];
   const inCourse = courseSelected ? indexed.filter(t => t.deck === courseFilter) : [];
   const topicCount = (id: string | null) => inCourse.filter(t => t.topic === id).length;
+  /** Bir dersin bir konusundaki kart sayısı (konu halısında gösterilir). */
+  const cardsInTopic = (courseId: string, topicId: string) =>
+    indexed.filter(t => t.deck === courseId && t.topic === topicId).length;
   const noTopicCount = topicCount(null);
 
   const q = search.trim().toLocaleLowerCase('tr-TR');
@@ -162,12 +166,19 @@ export const AdminTipsScreen: React.FC = () => {
         </Text>
       );
     }
+    // Konular “halı gibi” açılır; seçilen konuya kart eklenir. Kartsız konular
+    // da listededir (yeni konuya ilk kart buradan eklenir).
     return (
-      <View style={styles.pickerRow} testID={testID}>
-        {list.map(t => (
-          <AdminChip key={t.docId} label={t.name} active={value === t.docId} onPress={() => onChange(t.docId)} />
-        ))}
-      </View>
+      <TipTopicCarpet
+        key={`${testID}:${courseId}`}
+        testID={testID}
+        style={styles.carpet}
+        options={list.map(t => ({ key: t.docId, label: t.name, count: cardsInTopic(courseId, t.docId) }))}
+        value={value ?? ''}
+        onChange={onChange}
+        placeholder="Konu seç"
+        required
+      />
     );
   };
 
@@ -222,29 +233,18 @@ export const AdminTipsScreen: React.FC = () => {
         </View>
 
         {courseSelected && (filterTopics.length > 0 || noTopicCount > 0) && (
-          <View style={styles.pickerRow} testID="admin-tip-topic-filter">
-            <AdminChip
-              label={`Tüm konular (${inCourse.length})`}
-              active={topicFilter === 'all'}
-              onPress={() => setTopicFilter('all')}
-            />
-            {filterTopics.map(t => (
-              <AdminChip
-                key={t.docId}
-                label={`${t.name} (${topicCount(t.docId)})`}
-                active={topicFilter === t.docId}
-                onPress={() => setTopicFilter(t.docId)}
-              />
-            ))}
-            {noTopicCount > 0 && (
-              <AdminChip
-                label={`Konu seçilmemiş (${noTopicCount})`}
-                tone="warning"
-                active={topicFilter === NO_TOPIC}
-                onPress={() => setTopicFilter(NO_TOPIC)}
-              />
-            )}
-          </View>
+          <TipTopicCarpet
+            key={`admin-tip-topic-filter:${courseFilter}`}
+            testID="admin-tip-topic-filter"
+            style={styles.carpet}
+            options={[
+              { key: 'all', label: 'Tüm konular', count: inCourse.length },
+              ...filterTopics.map(t => ({ key: t.docId, label: t.name, count: topicCount(t.docId) })),
+              ...(noTopicCount > 0 ? [{ key: NO_TOPIC, label: 'Konu seçilmemiş', count: noTopicCount, warning: true }] : []),
+            ]}
+            value={topicFilter}
+            onChange={setTopicFilter}
+          />
         )}
 
         {courseSelected && noTopicCount > 0 && filterTopics.length > 0 && topicFilter !== NO_TOPIC && (
@@ -655,6 +655,7 @@ export const AdminTipsScreen: React.FC = () => {
 const styles = StyleSheet.create({
   topRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 12 },
   pickerRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 12 },
+  carpet: { marginBottom: 12 },
   rowActions: { flexDirection: 'row', alignItems: 'center', gap: 0 },
   resetRow: { marginTop: 16, gap: 6 },
   resetHint: { fontSize: 11.5, lineHeight: 16, textAlign: 'center' },
