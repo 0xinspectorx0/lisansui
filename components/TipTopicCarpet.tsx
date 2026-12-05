@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { useAppTheme } from '../lib/theme';
@@ -8,6 +8,8 @@ export interface TopicCarpetOption {
   key: string;
   label: string;
   count: number;
+  /** Uyarı tonu (ör. “konu seçilmemiş”). */
+  warning?: boolean;
 }
 
 /** Açılan listenin en fazla yüksekliği; daha uzunsa liste içinde kaydırılır. */
@@ -47,7 +49,15 @@ export const TipTopicCarpet: React.FC<{
   value: string;
   onChange: (key: string) => void;
   testID?: string;
-}> = ({ options, value, onChange, testID = 'tip-topic-carpet' }) => {
+  /** Başlıktaki küçük etiket (varsayılan “Konu”). */
+  label?: string;
+  /** Seçim yokken (value seçeneklerde değilse) başlıkta yazan metin. */
+  placeholder?: string;
+  /** Kapsayıcı stili (varsayılan: ekran kenarından 18 px boşluk). */
+  style?: StyleProp<ViewStyle>;
+  /** Seçim yokken başlık uyarı renginde çerçevelenir (zorunlu alan). */
+  required?: boolean;
+}> = ({ options, value, onChange, testID = 'tip-topic-carpet', label = 'Konu', placeholder, style, required }) => {
   const { colors } = useAppTheme();
   const [open, setOpen] = useState(false);
   const [contentH, setContentH] = useState(0);
@@ -81,36 +91,43 @@ export const TipTopicCarpet: React.FC<{
     return () => anim.stop();
   }, [open, progress, visibleH]);
 
-  const selected = options.find(o => o.key === value) ?? options[0];
+  const found = options.find(o => o.key === value);
+  // Yer tutucu verilmişse seçim yokken ilk seçenek seçilmiş gibi gösterilmez.
+  const selected = found ?? (placeholder ? undefined : options[0]);
+  const missing = !!required && !found;
   const height = progress.interpolate({ inputRange: [0, 1], outputRange: [0, visibleH] });
   const rotate = progress.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] });
   // Rulo: halının ucunda kalın bir çubuk; tam açılınca kaybolur.
   const rollOpacity = progress.interpolate({ inputRange: [0, 0.02, 0.9, 1], outputRange: [0, 1, 1, 0] });
 
   return (
-    <View style={styles.wrap} testID={testID}>
+    <View style={style ?? styles.wrap} testID={testID}>
       <Pressable
         testID={`${testID}-toggle`}
         onPress={() => setOpen(o => !o)}
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        accessibilityLabel={`Konu seç: ${selected?.label ?? ''}`}
+        accessibilityLabel={`${label} seç: ${selected?.label ?? placeholder ?? ''}`}
         style={[
           styles.head,
           {
             backgroundColor: colors.surface,
-            borderColor: open ? colors.primary : colors.border,
+            borderColor: open ? colors.primary : missing ? colors.warning : colors.border,
             borderBottomLeftRadius: open ? 4 : 14,
             borderBottomRightRadius: open ? 4 : 14,
           },
         ]}
       >
         <Ionicons name="layers-outline" size={16} color={colors.primary} />
-        <Text style={[styles.headLabel, { color: colors.textMuted }]}>Konu</Text>
-        <Text style={[styles.headValue, { color: colors.text }]} numberOfLines={1}>
-          {selected?.label ?? 'Tüm konular'}
+        <Text style={[styles.headLabel, { color: colors.textMuted }]}>{label}</Text>
+        <Text
+          style={[styles.headValue, { color: selected ? colors.text : missing ? colors.warning : colors.textMuted }]}
+          numberOfLines={1}
+          testID={`${testID}-value`}
+        >
+          {selected?.label ?? placeholder ?? 'Tüm konular'}
         </Text>
-        <Text style={[styles.headCount, { color: colors.primary }]}>{selected?.count ?? 0}</Text>
+        {selected ? <Text style={[styles.headCount, { color: colors.primary }]}>{selected.count}</Text> : null}
         <Animated.View style={{ transform: [{ rotate }] }}>
           <Ionicons name="chevron-down" size={18} color={colors.textSecondary} />
         </Animated.View>
@@ -182,10 +199,10 @@ export const TipTopicCarpet: React.FC<{
                     <Ionicons
                       name={active ? 'radio-button-on' : 'radio-button-off'}
                       size={16}
-                      color={active ? colors.primary : colors.textMuted}
+                      color={active ? colors.primary : o.warning ? colors.warning : colors.textMuted}
                     />
                     <Text
-                      style={[styles.rowLabel, { color: active ? colors.primary : colors.text }]}
+                      style={[styles.rowLabel, { color: active ? colors.primary : o.warning ? colors.warning : colors.text }]}
                       numberOfLines={2}
                     >
                       {o.label}
