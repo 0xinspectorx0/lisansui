@@ -12,12 +12,35 @@ export interface TopicCarpetOption {
 
 /** Açılan listenin en fazla yüksekliği; daha uzunsa liste içinde kaydırılır. */
 export const CARPET_MAX_HEIGHT = 320;
-const DURATION = 340;
+/** Halının açılma hızı: piksel başına milisaniye (sabit hız → “serilme” hissi). */
+export const CARPET_MS_PER_PX = 3.2;
+export const CARPET_MIN_MS = 450;
+export const CARPET_MAX_MS = 1200;
+/** Toplanma açılmadan bu oranda daha hızlı. */
+const CLOSE_FACTOR = 0.6;
+/** Yaklaşık satır yüksekliği (ölçüm gelene kadar). */
+const ROW_GUESS = 46;
+
+/** Açılma süresi: görünür yüksekliğe göre, alt/üst sınırlı. */
+export function carpetDuration(visibleHeight: number): number {
+  return Math.round(Math.min(CARPET_MAX_MS, Math.max(CARPET_MIN_MS, visibleHeight * CARPET_MS_PER_PX)));
+}
+
+/**
+ * Bir satırın görünme aralığı (0–1 ilerleme cinsinden): halının ucu satırın
+ * üst kenarına gelince belirmeye başlar, alt kenarını geçince tam görünür.
+ */
+export function rowRevealRange(top: number, height: number, visibleHeight: number): [number, number] {
+  if (visibleHeight <= 0) return [0, 1];
+  const a = Math.min(Math.max(top / visibleHeight, 0), 0.999);
+  const b = Math.min(Math.max((top + height) / visibleHeight, a + 0.001), 1);
+  return [a, b];
+}
 
 /**
  * Hap bilgi konu seçici: başlığa dokununca konular yukarıdan aşağı “halı gibi”
- * açılır (yükseklik büyür, satırlar sırayla belirir). Seçim yapınca halı
- * kendiliğinden toplanır.
+ * serilir — halının rulosu sabit hızla aşağı iner, konular ucun geçtiği sırayla
+ * TEK TEK belirir. Seçim yapınca halı yukarı sarılarak toplanır.
  */
 export const TipTopicCarpet: React.FC<{
   options: TopicCarpetOption[];
@@ -28,22 +51,41 @@ export const TipTopicCarpet: React.FC<{
   const { colors } = useAppTheme();
   const [open, setOpen] = useState(false);
   const [contentH, setContentH] = useState(0);
+  const [rowTops, setRowTops] = useState<Record<string, { y: number; h: number }>>({});
   const progress = useRef(new Animated.Value(0)).current;
+  const visibleH = Math.min(contentH || options.length * ROW_GUESS, CARPET_MAX_HEIGHT);
+
+  const valueRef = useRef(0);
+  useEffect(() => {
+    const id = progress.addListener(({ value: v }) => {
+      valueRef.current = v;
+    });
+    return () => progress.removeListener(id);
+  }, [progress]);
 
   useEffect(() => {
-    Animated.timing(progress, {
+    const full = carpetDuration(visibleH);
+    // Kalan yol kadar süre: yarıda tersine dönünce hız sabit kalır.
+    const current = valueRef.current;
+    const remaining = open ? 1 - current : current;
+    if (remaining <= 0) return;
+    const anim = Animated.timing(progress, {
       toValue: open ? 1 : 0,
-      duration: open ? DURATION : DURATION * 0.7,
-      easing: open ? Easing.out(Easing.cubic) : Easing.in(Easing.cubic),
+      duration: Math.max(120, (open ? full : full * CLOSE_FACTOR) * remaining),
+      // Sabit hız: halı serilir gibi; yalnız en sonda hafif yavaşlar.
+      easing: open ? Easing.bezier(0.25, 0.1, 0.4, 1) : Easing.in(Easing.quad),
       // Yükseklik canlandırılıyor → yerel sürücü kullanılamaz.
       useNativeDriver: false,
-    }).start();
-  }, [open, progress]);
+    });
+    anim.start();
+    return () => anim.stop();
+  }, [open, progress, visibleH]);
 
   const selected = options.find(o => o.key === value) ?? options[0];
-  const height = progress.interpolate({ inputRange: [0, 1], outputRange: [0, Math.min(contentH, CARPET_MAX_HEIGHT)] });
+  const height = progress.interpolate({ inputRange: [0, 1], outputRange: [0, visibleH] });
   const rotate = progress.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] });
-  const n = Math.max(options.length, 1);
+  // Rulo: halının ucunda kalın bir çubuk; tam açılınca kaybolur.
+  const rollOpacity = progress.interpolate({ inputRange: [0, 0.02, 0.9, 1], outputRange: [0, 1, 1, 0] });
 
   return (
     <View style={styles.wrap} testID={testID}>
@@ -74,7 +116,7 @@ export const TipTopicCarpet: React.FC<{
         </Animated.View>
       </Pressable>
 
-      {/* Halı: kapalıyken 0 yükseklik; içerik ölçülür, yükseklik ona doğru açılır. */}
+      {/* Halı: kapalıyken 0 yükseklik; içerik ölçülür, yükseklik ona doğru serilir. */}
       <Animated.View
         style={[
           styles.carpet,
@@ -105,20 +147,21 @@ export const TipTopicCarpet: React.FC<{
           >
             {options.map((o, i) => {
               const active = o.key === value;
-              // Satırlar sırayla belirir: halının ucu aşağı indikçe açılır.
-              const start = (i / n) * 0.6;
-              const rowOpacity = progress.interpolate({
-                inputRange: [start, Math.min(start + 0.4, 1)],
-                outputRange: [0, 1],
-                extrapolate: 'clamp',
-              });
-              const rowShift = progress.interpolate({
-                inputRange: [start, Math.min(start + 0.4, 1)],
-                outputRange: [-10, 0],
-                extrapolate: 'clamp',
-              });
+              const pos = rowTops[o.key] ?? { y: i * ROW_GUESS, h: ROW_GUESS };
+              const [a, b] = rowRevealRange(pos.y, pos.h, visibleH);
+              const rowOpacity = progress.interpolate({ inputRange: [a, b], outputRange: [0, 1], extrapolate: 'clamp' });
+              const rowShift = progress.interpolate({ inputRange: [a, b], outputRange: [-14, 0], extrapolate: 'clamp' });
               return (
-                <Animated.View key={o.key} style={{ opacity: rowOpacity, transform: [{ translateY: rowShift }] }}>
+                <Animated.View
+                  key={o.key}
+                  testID={`${testID}-row-${o.key}`}
+                  onLayout={e => {
+                    const { y, height: h } = e.nativeEvent.layout;
+                    const prev = rowTops[o.key];
+                    if (!prev || prev.y !== y || prev.h !== h) setRowTops(r => ({ ...r, [o.key]: { y, h } }));
+                  }}
+                  style={{ opacity: rowOpacity, transform: [{ translateY: rowShift }] }}
+                >
                   <Pressable
                     testID={`${testID}-option-${o.key}`}
                     onPress={() => {
@@ -158,6 +201,18 @@ export const TipTopicCarpet: React.FC<{
             })}
           </ScrollView>
         </View>
+
+        {/* Rulo: halının ucundaki sarılı kısım — serilirken aşağı iner. */}
+        <Animated.View
+          pointerEvents="none"
+          testID={`${testID}-roll`}
+          style={[
+            styles.roll,
+            { opacity: rollOpacity, backgroundColor: colors.primarySoft, borderColor: colors.primary },
+          ]}
+        >
+          <View style={[styles.rollCore, { backgroundColor: colors.primary }]} />
+        </Animated.View>
       </Animated.View>
     </View>
   );
@@ -203,6 +258,29 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
+  },
+  roll: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 14,
+    borderTopWidth: 1,
+    borderBottomLeftRadius: 14,
+    borderBottomRightRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOpacity: 0.18,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: -2 },
+    elevation: 3,
+  },
+  rollCore: {
+    width: '92%',
+    height: 3,
+    borderRadius: 2,
+    opacity: 0.35,
   },
   row: {
     flexDirection: 'row',
