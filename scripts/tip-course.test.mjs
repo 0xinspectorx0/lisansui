@@ -114,7 +114,10 @@ assert.match(tipsScreen, /<TipTopicCarpet[\s\S]*?onChange=\{selectTopic\}/, 'ekr
 assert.match(tipsScreen, /filterTipsByTopic\(deckTips, activeTopic, deckTopics\)/, 'seçilen konunun kartları');
 assert.match(tipsScreen, /TOPIC_STORAGE_KEY = '@kpss_tip_topic_v1'/, 'ders başına konu seçimi hatırlanır');
 const carpet = readFileSync('components/TipTopicCarpet.tsx', 'utf8');
-assert.match(carpet, /outputRange: \[0, Math\.min\(contentH, CARPET_MAX_HEIGHT\)\]/, 'halı yüksekliği 0 → içerik');
+assert.match(carpet, /outputRange: \[0, visibleH\]/, 'halı yüksekliği 0 → içerik');
+assert.match(carpet, /CARPET_MS_PER_PX = 3\.2/, 'halı sabit ve fark edilir hızla serilir (piksel başına süre)');
+assert.match(carpet, /rowRevealRange\(pos\.y, pos\.h, visibleH\)/, 'konular ucun geçtiği sırayla tek tek belirir');
+assert.match(carpet, /testID=\{`\$\{testID\}-roll`\}/, 'halının ucunda rulo');
 assert.match(carpet, /onChange\(o\.key\);\s*setOpen\(false\);/, 'seçince toplanır');
 assert.match(tipsScreen, /useFocusEffect\(\s*useCallback\(\(\) => \{\s*reshuffle\(\);\s*setCardIndex\(0\);/, 'ekrana her girişte yeniden karışır ve ilk karttan başlar');
 assert.match(tipsScreen, /orderLike\(isMixed \? mixPool : decks\.find\(d => d\.key === activeDeck\)\?\.tips \?\? \[\], shuffleOrder\)/, 'ders desteleri de karışık sırada');
