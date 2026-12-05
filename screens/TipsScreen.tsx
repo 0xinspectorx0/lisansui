@@ -18,6 +18,7 @@ import { useAppTheme } from '../lib/theme';
 import { VipLockedScreen, useVipLocked } from '../components/admin/VipGate';
 import { useApp } from '../lib/AppContext';
 import { TipFlashcard } from '../components/TipFlashcard';
+import { TipTopicCarpet } from '../components/TipTopicCarpet';
 import { parseTipCard } from '../lib/tipCard';
 import { useMembership } from '../lib/MembershipContext';
 import { GUEST_TIP_LIMIT, tipsVisibleTo } from '../lib/tipAccess';
@@ -26,6 +27,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   MIXED_DECK,
   buildTipDecks,
+  ALL_TOPICS,
+  buildTopicOptions,
+  filterTipsByTopic,
   orderLike,
   shuffleTips,
   tipDeckOf,
@@ -37,6 +41,8 @@ import { useTipCourses } from '../lib/useTipCourses';
 
 /** Son seçilen deste (ders ya da karışık) cihazda hatırlanır. */
 const DECK_STORAGE_KEY = '@kpss_tip_deck_v1';
+/** Ders başına son seçilen konu (konu seçici). */
+const TOPIC_STORAGE_KEY = '@kpss_tip_topic_v1';
 
 type ViewMode = 'card' | 'list';
 type TipFilter = 'all' | 'unlearned' | 'saved';
@@ -54,7 +60,7 @@ export const TipsScreen: React.FC = () => {
     refreshTips,
   } = useApp();
 
-  const { courses, knownIds, hiddenIds, titleOf, topicTitleOf } = useTipCourses();
+  const { courses, knownIds, hiddenIds, titleOf, topicsOf, topicTitleOf } = useTipCourses();
 
   // Her dersin kartları ayrı destede. Üye olmayanlar her desteden yalnız ilk
   // GUEST_TIP_LIMIT kartı görür.
@@ -97,9 +103,39 @@ export const TipsScreen: React.FC = () => {
   useEffect(() => {
     if (shuffleOrder.length === 0 && mixPool.length > 0) reshuffle();
   }, [shuffleOrder.length, mixPool, reshuffle]);
-  const dailyTips = useMemo(
+  const deckTips = useMemo(
     () => orderLike(isMixed ? mixPool : decks.find(d => d.key === activeDeck)?.tips ?? [], shuffleOrder),
     [decks, activeDeck, isMixed, shuffleOrder, mixPool]
+  );
+
+  // Konu seçici (“halı”): ders destesinde konular açılır, seçilen konunun
+  // kartları gösterilir. Seçim ders başına cihazda hatırlanır.
+  const [topicChoice, setTopicChoice] = useState<Record<string, string>>({});
+  useEffect(() => {
+    AsyncStorage.getItem(TOPIC_STORAGE_KEY)
+      .then(v => {
+        const saved = v ? JSON.parse(v) : null;
+        if (saved && typeof saved === 'object') setTopicChoice(prev => ({ ...saved, ...prev }));
+      })
+      .catch(() => {});
+  }, []);
+  const deckTopics = useMemo(() => (isMixed || !activeDeck ? [] : topicsOf(activeDeck)), [isMixed, activeDeck, topicsOf]);
+  const topicOptions = useMemo(
+    () => (isMixed ? [] : buildTopicOptions(deckTips, deckTopics)),
+    [isMixed, deckTips, deckTopics]
+  );
+  const rawTopic = activeDeck ? topicChoice[activeDeck] ?? ALL_TOPICS : ALL_TOPICS;
+  const activeTopic = topicOptions.some(o => o.key === rawTopic) ? rawTopic : ALL_TOPICS;
+  const selectTopic = (key: string) => {
+    if (!activeDeck) return;
+    const next = { ...topicChoice, [activeDeck]: key };
+    setTopicChoice(next);
+    setCardIndex(0);
+    AsyncStorage.setItem(TOPIC_STORAGE_KEY, JSON.stringify(next)).catch(() => {});
+  };
+  const dailyTips = useMemo(
+    () => (isMixed ? deckTips : filterTipsByTopic(deckTips, activeTopic, deckTopics)),
+    [isMixed, deckTips, activeTopic, deckTopics]
   );
 
   const totalTips = fullDecks.reduce((n, d) => n + d.tips.length, 0);
@@ -107,7 +143,7 @@ export const TipsScreen: React.FC = () => {
     ? 0
     : isMixed
     ? totalTips - decks.reduce((n, d) => n + d.tips.length, 0)
-    : (fullDecks.find(d => d.key === activeDeck)?.tips.length ?? 0) - dailyTips.length;
+    : (fullDecks.find(d => d.key === activeDeck)?.tips.length ?? 0) - deckTips.length;
   const activeTitle = isMixed ? 'Karışık' : activeDeck ? titleOf(activeDeck) : '';
   const goSignUp = () => navigation.navigate('Auth', { mode: 'uye-ol' });
   const goSignIn = () => navigation.navigate('Auth', { mode: 'giris' });
@@ -352,6 +388,16 @@ export const TipsScreen: React.FC = () => {
             );
           })}
         </ScrollView>
+      )}
+
+      {/* Konular: başlığa dokununca halı gibi açılır, seçince toplanır */}
+      {!isMixed && topicOptions.some(o => deckTopics.some(t => t.docId === o.key)) && (
+        <TipTopicCarpet
+          key={activeDeck ?? 'none'}
+          options={topicOptions}
+          value={activeTopic}
+          onChange={selectTopic}
+        />
       )}
 
       {/* Filter Pills */}
