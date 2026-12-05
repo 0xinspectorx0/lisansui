@@ -159,3 +159,60 @@ export function shuffleTips<T>(list: readonly T[], random: () => number = Math.r
   }
   return out;
 }
+
+/* ------------------------------------------------------- konu seçici (kullanıcı) */
+
+/** Konu seçicide “tüm konular” ve “konusu olmayanlar” anahtarları. */
+export const ALL_TOPICS = '__tum__';
+export const NO_TOPIC_KEY = '__konusuz__';
+
+export interface TipTopicOption {
+  key: string;
+  label: string;
+  count: number;
+}
+
+/**
+ * Kartın seçicideki konu anahtarı: etiketteki konu dersin konu listesinde
+ * varsa o, yoksa (konusuz ya da silinmiş konu) NO_TOPIC_KEY.
+ */
+export function tipTopicKey(raw: string, topicIds: ReadonlySet<string>): string {
+  const id = tipTopicOf(raw);
+  return id && topicIds.has(id) ? id : NO_TOPIC_KEY;
+}
+
+/**
+ * Bir destenin konu seçenekleri: “Tüm konular”, ardından kartı olan konular
+ * (dersin konu sırasıyla), en sonda varsa “Konusu belirtilmemiş”.
+ */
+export function buildTopicOptions(
+  deckTips: readonly string[],
+  topics: readonly { docId: string; name: string }[]
+): TipTopicOption[] {
+  const ids = new Set(topics.map(t => t.docId));
+  const counts = new Map<string, number>();
+  for (const tip of deckTips) {
+    const k = tipTopicKey(tip, ids);
+    counts.set(k, (counts.get(k) || 0) + 1);
+  }
+  const out: TipTopicOption[] = [{ key: ALL_TOPICS, label: 'Tüm konular', count: deckTips.length }];
+  for (const t of topics) {
+    const c = counts.get(t.docId) || 0;
+    if (c > 0) out.push({ key: t.docId, label: t.name, count: c });
+  }
+  const none = counts.get(NO_TOPIC_KEY) || 0;
+  if (none > 0) out.push({ key: NO_TOPIC_KEY, label: 'Konusu belirtilmemiş', count: none });
+  return out;
+}
+
+/** Seçilen konunun kartları (ALL_TOPICS ya da geçersiz seçim → hepsi). */
+export function filterTipsByTopic(
+  deckTips: readonly string[],
+  key: string | null | undefined,
+  topics: readonly { docId: string }[]
+): string[] {
+  if (!key || key === ALL_TOPICS) return [...deckTips];
+  const ids = new Set(topics.map(t => t.docId));
+  if (key !== NO_TOPIC_KEY && !ids.has(key)) return [...deckTips];
+  return deckTips.filter(t => tipTopicKey(t, ids) === key);
+}

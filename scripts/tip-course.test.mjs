@@ -93,6 +93,29 @@ assert.deepEqual(C.orderLike(['a', 'a', 'b'], ['b', 'a']), ['b', 'a', 'a'], 'ayn
   assert.equal(first.size, 10, 'her kart ilk sırada çıkabilir');
 }
 const tipsScreen = readFileSync('screens/TipsScreen.tsx', 'utf8');
+
+/* 4c) Konu seçici (halı): seçenekler ve süzme */
+{
+  const tp = [{ docId: 'ito', name: 'İslamiyet Öncesi' }, { docId: 'til', name: 'Türk-İslam' }, { docId: 'bos', name: 'Boş konu' }];
+  const deck = ['[ders:tarih|konu:til] A?\nCevap: 1', '[ders:tarih|konu:ito] B?\nCevap: 2', '[ders:tarih|konu:til] C?\nCevap: 3',
+    '[ders:tarih] D?\nCevap: 4', '[ders:tarih|konu:silindi] E?\nCevap: 5'];
+  assert.deepEqual(C.buildTopicOptions(deck, tp), [
+    { key: C.ALL_TOPICS, label: 'Tüm konular', count: 5 },
+    { key: 'ito', label: 'İslamiyet Öncesi', count: 1 },
+    { key: 'til', label: 'Türk-İslam', count: 2 },
+    { key: C.NO_TOPIC_KEY, label: 'Konusu belirtilmemiş', count: 2 },
+  ], 'konu sırası korunur, kartsız konu çıkmaz, silinmiş konu konusuza düşer');
+  assert.deepEqual(C.filterTipsByTopic(deck, 'til', tp).map(C.tipText), ['A?\nCevap: 1', 'C?\nCevap: 3'], 'sıra korunur');
+  assert.equal(C.filterTipsByTopic(deck, C.NO_TOPIC_KEY, tp).length, 2);
+  assert.equal(C.filterTipsByTopic(deck, C.ALL_TOPICS, tp).length, 5);
+  assert.equal(C.filterTipsByTopic(deck, 'yok', tp).length, 5, 'geçersiz seçim → hepsi');
+}
+assert.match(tipsScreen, /<TipTopicCarpet[\s\S]*?onChange=\{selectTopic\}/, 'ekranda konu halısı');
+assert.match(tipsScreen, /filterTipsByTopic\(deckTips, activeTopic, deckTopics\)/, 'seçilen konunun kartları');
+assert.match(tipsScreen, /TOPIC_STORAGE_KEY = '@kpss_tip_topic_v1'/, 'ders başına konu seçimi hatırlanır');
+const carpet = readFileSync('components/TipTopicCarpet.tsx', 'utf8');
+assert.match(carpet, /outputRange: \[0, Math\.min\(contentH, CARPET_MAX_HEIGHT\)\]/, 'halı yüksekliği 0 → içerik');
+assert.match(carpet, /onChange\(o\.key\);\s*setOpen\(false\);/, 'seçince toplanır');
 assert.match(tipsScreen, /useFocusEffect\(\s*useCallback\(\(\) => \{\s*reshuffle\(\);\s*setCardIndex\(0\);/, 'ekrana her girişte yeniden karışır ve ilk karttan başlar');
 assert.match(tipsScreen, /orderLike\(isMixed \? mixPool : decks\.find\(d => d\.key === activeDeck\)\?\.tips \?\? \[\], shuffleOrder\)/, 'ders desteleri de karışık sırada');
 
