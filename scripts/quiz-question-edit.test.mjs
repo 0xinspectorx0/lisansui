@@ -25,7 +25,9 @@ for (const edit of [
   assert.equal(result.question.id, 'q1');
 }
 const screen = readFileSync('screens/QuizScreen.tsx', 'utf8');
-assert.match(screen, /isAdmin && session\.mode === 'normal'/);
+assert.match(screen, /\{isAdmin && \([\s\S]*?testID="edit-question-button"/);
+assert.doesNotMatch(screen, /isAdmin && session\.mode === 'normal'/);
+assert.match(screen, /topicDocId=\{currentQuestion\.topicDocId \|\| session\.topicDocId\}/);
 assert.match(screen, /delete next\[currentIndex\]/);
 assert.match(screen, /setSession\(previous =>/);
 const editor = readFileSync('components/QuizQuestionEditor.tsx', 'utf8');

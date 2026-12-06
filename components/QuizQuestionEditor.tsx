@@ -11,7 +11,7 @@ import { Question } from '../lib/types';
 
 interface Props {
   question: Question;
-  topicDocId: string;
+  topicDocId?: string;
   onClose: () => void;
   onSaved: (original: Question, updated: Question) => void;
 }
@@ -33,6 +33,7 @@ export const QuizQuestionEditor: React.FC<Props> = ({ question, topicDocId, onCl
     let active = true;
     const load = async () => {
       try {
+        if (!topicDocId) throw new Error('Bu sorunun kaynak konusu bulunamadı. Soruyu konu testinden açarak düzenleyin.');
         // Never materialize an offline fallback: it could replace the entire topic.
         const list = getQuestionsOverride(question.courseId, topicDocId) ??
           await fetchTopicQuestions(question.courseId, topicDocId, question.topicName, true);
@@ -54,7 +55,7 @@ export const QuizQuestionEditor: React.FC<Props> = ({ question, topicDocId, onCl
     draft.options.every(option => !!option.trim()) && draft.answer >= 0 && draft.answer < draft.options.length;
 
   const save = async () => {
-    if (!allowed || !draft || !original || !valid || busy) return;
+    if (!allowed || !topicDocId || !draft || !original || !valid || busy) return;
     setBusy(true);
     setError('');
     try {

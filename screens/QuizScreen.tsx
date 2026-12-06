@@ -293,7 +293,7 @@ export const QuizScreen: React.FC<Props> = ({ route, navigation }) => {
             { backgroundColor: colors.surface, borderColor: colors.border },
           ]}
         >
-          {isAdmin && session.mode === 'normal' && (currentQuestion.topicDocId || session.topicDocId) && (
+          {isAdmin && (
             <Pressable
               onPress={() => setEditing(true)}
               accessibilityRole="button"
@@ -515,10 +515,10 @@ export const QuizScreen: React.FC<Props> = ({ route, navigation }) => {
         )}
       </View>
 
-      {editing && isAdmin && session.mode === 'normal' && (currentQuestion.topicDocId || session.topicDocId) && (
+      {editing && isAdmin && (
         <QuizQuestionEditor
           question={currentQuestion}
-          topicDocId={(currentQuestion.topicDocId || session.topicDocId)!}
+          topicDocId={currentQuestion.topicDocId || session.topicDocId}
           onClose={() => setEditing(false)}
           onSaved={(original, updated) => {
             const result = applyQuizQuestionEdit(currentQuestion, original, updated);
