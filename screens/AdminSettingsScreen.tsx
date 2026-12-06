@@ -16,6 +16,7 @@ import {
   type CopyResult,
 } from '../lib/contentCopy';
 import { useAdmin } from '../lib/AdminContext';
+import { useMaintenance } from '../lib/MaintenanceContext';
 import { formatRecoverySummary } from '../lib/localRecovery';
 import { COURSES } from '../lib/theme';
 import { useApp } from '../lib/AppContext';
@@ -42,6 +43,26 @@ export const AdminSettingsScreen: React.FC = () => {
   const admin = useAdmin();
   const app = useApp();
   const { settings, patchSettings } = admin;
+  const maintenance = useMaintenance();
+  const [maintenanceDraft, setMaintenanceDraft] = useState({ enabled: false, title: '', message: '' });
+  const [maintenanceDirty, setMaintenanceDirty] = useState(false);
+  const [maintenanceBusy, setMaintenanceBusy] = useState(false);
+  const [maintenanceNotice, setMaintenanceNotice] = useState<string | null>(null);
+  React.useEffect(() => {
+    if (maintenance.config && !maintenanceDirty) setMaintenanceDraft(maintenance.config);
+  }, [maintenance.config?.enabled, maintenance.config?.title, maintenance.config?.message, maintenanceDirty]);
+  const saveMaintenance = async () => {
+    setMaintenanceBusy(true);
+    setMaintenanceNotice(null);
+    const ok = await maintenance.save(maintenanceDraft);
+    setMaintenanceBusy(false);
+    if (ok) { setMaintenanceDirty(false); setMaintenanceNotice('Bakım ayarı tüm cihazlar için kaydedildi.'); }
+  };
+  const editMaintenance = (patch: Partial<typeof maintenanceDraft>) => {
+    setMaintenanceDraft(prev => ({ ...prev, ...patch }));
+    setMaintenanceDirty(true);
+    setMaintenanceNotice(null);
+  };
   const membershipPolicy = settings.membership;
 
   const [dataSheet, setDataSheet] = useState<'export' | 'import' | null>(null);
@@ -109,8 +130,8 @@ export const AdminSettingsScreen: React.FC = () => {
       icon="settings-outline"
       right={
         <AdminChip
-          label={settings.maintenance.enabled ? 'Bakımda' : 'Yayında'}
-          tone={settings.maintenance.enabled ? 'danger' : 'success'}
+          label={!maintenance.config ? 'Bağlantı yok' : maintenance.config.enabled ? 'Bakımda' : 'Yayında'}
+          tone={!maintenance.config ? 'warning' : maintenance.config.enabled ? 'danger' : 'success'}
           compact
         />
       }
@@ -125,21 +146,25 @@ export const AdminSettingsScreen: React.FC = () => {
           <AdminToggle
             icon="construct-outline"
             label="Bakım modunu aç"
-            description="Kullanıcılar yalnızca bakım ekranını görür."
-            value={settings.maintenance.enabled}
-            onValueChange={v => patchSettings({ maintenance: { ...settings.maintenance, enabled: v } })}
+            description="Yalnızca doğrulanmış yöneticiler devam edebilir. Değişikliği kaydetmeniz gerekir."
+            value={maintenanceDraft.enabled}
+            onValueChange={v => editMaintenance({ enabled: v })}
           />
           <AdminField
             label="Bakım başlığı"
-            value={settings.maintenance.title}
-            onChangeText={t => patchSettings({ maintenance: { ...settings.maintenance, title: t } })}
+            value={maintenanceDraft.title}
+            onChangeText={t => editMaintenance({ title: t })}
           />
           <AdminField
             label="Bakım mesajı"
-            value={settings.maintenance.message}
-            onChangeText={t => patchSettings({ maintenance: { ...settings.maintenance, message: t } })}
+            value={maintenanceDraft.message}
+            onChangeText={t => editMaintenance({ message: t })}
             multiline
           />
+          <AdminButton label={maintenanceBusy ? 'Kaydediliyor…' : 'Bakım ayarını kaydet'} icon="cloud-upload-outline" disabled={maintenanceBusy || !maintenanceDirty || !maintenance.config} onPress={() => void saveMaintenance()} />
+          {!!maintenanceNotice && <Text style={{ color: colors.success, fontSize: 12 }}>{maintenanceNotice}</Text>}
+          {!!maintenance.error && <Text accessibilityRole="alert" style={{ color: colors.danger, fontSize: 12 }}>Bakım ayarı eşitlenemedi: {maintenance.error}</Text>}
+          {!maintenance.config && <AdminButton label="Bağlantıyı yeniden dene" tone="neutral" onPress={() => void maintenance.refresh()} />}
         </AdminCard>
 
         {/* Announcement */}

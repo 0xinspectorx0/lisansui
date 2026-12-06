@@ -6,6 +6,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useAppTheme } from '../lib/theme';
 import { useApp } from '../lib/AppContext';
 import { useAdmin } from '../lib/AdminContext';
+import { useMaintenance } from '../lib/MaintenanceContext';
 import { ALL_COURSE_IDS } from '../lib/adminStore';
 import {
   AdminButton,
@@ -89,6 +90,7 @@ export const AdminPanelScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const { catalog, refreshAllCourses } = useApp();
   const admin = useAdmin();
+  const { config: maintenance } = useMaintenance();
   const [busy, setBusy] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
@@ -99,7 +101,6 @@ export const AdminPanelScreen: React.FC = () => {
     isVip,
     localUser,
     announcement,
-    maintenanceActive,
   } = admin;
 
   const stats = useMemo(() => {
@@ -130,9 +131,9 @@ export const AdminPanelScreen: React.FC = () => {
       <AdminGate>
         <View style={styles.statusRow}>
           <AdminChip
-            label={maintenanceActive ? 'Bakım modu açık' : 'Yayın normal'}
-            tone={maintenanceActive ? 'danger' : 'success'}
-            icon={maintenanceActive ? 'construct' : 'radio-button-on'}
+            label={!maintenance ? 'Bakım durumu bilinmiyor' : maintenance.enabled ? 'Bakım modu açık' : 'Yayın normal'}
+            tone={!maintenance ? 'warning' : maintenance.enabled ? 'danger' : 'success'}
+            icon={maintenance?.enabled ? 'construct' : 'radio-button-on'}
             onPress={() => navigation.navigate('AdminSettings')}
           />
           <AdminChip

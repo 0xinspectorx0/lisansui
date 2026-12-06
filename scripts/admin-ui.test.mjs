@@ -242,6 +242,7 @@ console.log('\x1b[1m[5] ayarlar ekranı — anahtar kullanıcıdan istenmiyor\x1
   const stubbed = [
     '../lib/AppContext',
     '../lib/AdminContext',
+    '../lib/MaintenanceContext',
     '../lib/contentSeed',
     '../lib/contentCopy',
   ];

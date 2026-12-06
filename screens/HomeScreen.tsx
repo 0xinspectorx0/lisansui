@@ -21,6 +21,7 @@ import * as Haptics from 'expo-haptics';
 import { COURSE_LIST, COURSES, useAppTheme } from '../lib/theme';
 import { EXAM_PRESETS, useApp } from '../lib/AppContext';
 import { useAdmin } from '../lib/AdminContext';
+import { useMaintenance } from '../lib/MaintenanceContext';
 import { MembershipPill } from '../components/membership/ui';
 import { useMembership } from '../lib/MembershipContext';
 import { useAdminAccess } from '../lib/AdminAccessContext';
@@ -54,6 +55,7 @@ export const HomeScreen: React.FC = () => {
     updateSettings,
   } = useApp();
   const admin = useAdmin();
+  const { config: maintenance } = useMaintenance();
   const membership = useMembership();
   const { allowed: isAdmin } = useAdminAccess();
 
@@ -320,12 +322,12 @@ export const HomeScreen: React.FC = () => {
         showsVerticalScrollIndicator={false}
       >
         {/* Admin announcement / maintenance */}
-        {(admin.announcement.enabled || admin.maintenanceActive) && (
+        {(admin.announcement.enabled || maintenance?.enabled) && (
           <View
             style={[
               styles.adminBanner,
               {
-                backgroundColor: admin.maintenanceActive
+                backgroundColor: maintenance?.enabled
                   ? colors.dangerSoft
                   : admin.announcement.tone === 'warning'
                   ? colors.warningSoft
@@ -337,10 +339,10 @@ export const HomeScreen: React.FC = () => {
             ]}
           >
             <Ionicons
-              name={admin.maintenanceActive ? 'construct' : 'megaphone'}
+              name={maintenance?.enabled ? 'construct' : 'megaphone'}
               size={15}
               color={
-                admin.maintenanceActive
+                maintenance?.enabled
                   ? colors.danger
                   : admin.announcement.tone === 'warning'
                   ? colors.warning
@@ -354,14 +356,14 @@ export const HomeScreen: React.FC = () => {
               style={[
                 styles.adminBannerText,
                 {
-                  color: admin.maintenanceActive
+                  color: maintenance?.enabled
                     ? colors.danger
                     : colors.textSecondary,
                 },
               ]}
             >
-              {admin.maintenanceActive
-                ? admin.settings.maintenance.message
+              {maintenance?.enabled
+                ? maintenance?.message
                 : admin.announcement.text}
             </Text>
             <Pressable
