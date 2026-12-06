@@ -10,6 +10,7 @@ const mocks={
   '../lib/theme': `export const useAppTheme=()=>({colors:{}});`,
   '../lib/AppContext': `export const useApp=()=>({catalog:{},refreshAllCourses:async()=>{}});`,
   '../lib/AdminContext': `export const useAdmin=()=>({users:[],activity:globalThis.__activity,overrides:{},isVip:false,localUser:{id:'1',role:'admin'},announcement:{enabled:false},maintenanceActive:false,tips:[],courseOrder:[],hiddenCourses:[]});`,
+  '../lib/MaintenanceContext': `export const useMaintenance=()=>({config:{enabled:false}});`,
   '../lib/adminStore': `export const ALL_COURSE_IDS=[];`,
   '../components/admin/AdminGate': `import React from 'react'; export const AdminGate=({children})=>React.createElement('div',null,children);`,
   '../components/admin/ui': `import React from 'react'; const box=({children})=>React.createElement('div',null,children); export const AdminCard=box,AdminScaffold=box,AdminChip=()=>null,AdminConfirm=()=>null,AdminSectionTitle=()=>null; export const AdminRow=({title})=>React.createElement('p',null,title); export const AdminButton=({label,onPress})=>{ if(label.startsWith('Son işlemler')) globalThis.__open=onPress;return React.createElement('button',null,label); }; export const AdminSheet=({visible,onClose,children})=>{globalThis.__close=onClose;return visible?React.createElement('section',null,children):null;};`,

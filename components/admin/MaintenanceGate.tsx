@@ -5,7 +5,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useNavigation } from '@react-navigation/native';
 
 import { useAppTheme } from '../../lib/theme';
-import { useAdmin } from '../../lib/AdminContext';
+import { useMaintenance } from '../../lib/MaintenanceContext';
 import { useAdminAccess } from '../../lib/AdminAccessContext';
 import { AdminButton } from './ui';
 
@@ -16,10 +16,10 @@ import { AdminButton } from './ui';
 export const AdminMaintenanceGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { colors } = useAppTheme();
   const navigation = useNavigation<any>();
-  const { maintenanceActive, settings } = useAdmin();
+  const { config, error, refresh } = useMaintenance();
   const { allowed } = useAdminAccess();
 
-  if (!maintenanceActive || allowed) return <>{children}</>;
+  if (allowed || (config && !config.enabled)) return <>{children}</>;
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
@@ -28,11 +28,12 @@ export const AdminMaintenanceGate: React.FC<{ children: React.ReactNode }> = ({ 
           <Ionicons name="construct" size={30} color={colors.warning} />
         </View>
         <Text style={[styles.title, { color: colors.text }]}>
-          {settings.maintenance.title || 'Bakım modu'}
+          {config ? (config.title || 'Bakım modu') : 'Bağlantı kontrol ediliyor'}
         </Text>
         <Text style={[styles.message, { color: colors.textSecondary }]}>
-          {settings.maintenance.message}
+          {config ? config.message : error ? 'Bakım durumu alınamadı. Bağlantınızı kontrol edip tekrar deneyin.' : 'Uygulama durumu kontrol ediliyor.'}
         </Text>
+        {!config && error && <AdminButton label="Tekrar dene" icon="refresh" onPress={() => void refresh()} />}
         <View style={styles.actions}>
           <AdminButton
             label="Üye girişi"
@@ -49,7 +50,7 @@ export const AdminMaintenanceGate: React.FC<{ children: React.ReactNode }> = ({ 
           />
         </View>
         <Text style={[styles.kicker, { color: colors.textMuted }]}>
-          Çalışmaların (deneme, favori, hata defteri) güvende — bakım bitince devam edersin.
+          Kaydedilmiş çalışmaların korunur. Bitirilmemiş bir test kaydedilmemiş olabilir.
         </Text>
       </View>
     </SafeAreaView>

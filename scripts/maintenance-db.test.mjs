@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { PGlite } from '@electric-sql/pglite';
+import { citext } from '@electric-sql/pglite/contrib/citext';
+import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
+const db = new PGlite({ extensions: {citext, pgcrypto} });
+const founder='44444444-4444-4444-8444-444444444444', user='11111111-1111-4111-8111-111111111111';
+const claims=(id,email)=>db.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify(id?{sub:id,email}:{})]);
+try {
+  await db.exec(`create role anon; create role authenticated; create schema auth;
+    create table auth.users (id uuid primary key,email text,email_confirmed_at timestamptz,raw_user_meta_data jsonb);
+    create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claims',true)::jsonb->>'sub','')::uuid $$;
+    grant usage on schema auth to anon,authenticated; grant execute on function auth.uid() to anon,authenticated;`);
+  await claims();
+  await db.exec(`insert into auth.users values ('${founder}','gokhntekin@gmail.com',now(),'{}');`);
+  for(const f of readdirSync('supabase/migrations').sort()) await db.exec(readFileSync('supabase/migrations/'+f,'utf8'));
+  await db.exec(`insert into auth.users values ('${user}','learner@example.com',now(),'{}');`);
+  await db.exec('set role anon');
+  assert.equal((await db.query('select enabled from public.app_maintenance')).rows[0].enabled,false);
+  await assert.rejects(db.query("update public.app_maintenance set enabled=true where id=1"),/permission denied/);
+  await db.exec('reset role'); await claims(user,'learner@example.com'); await db.exec('set role authenticated');
+  assert.equal((await db.query('update public.app_maintenance set enabled=true where id=1 returning *')).rows.length,0,'non-admin blocked by RLS');
+  await assert.rejects(db.query("insert into public.app_maintenance (id) values (2)"), /permission denied/);
+  await assert.rejects(db.query("delete from public.app_maintenance where id=1"), /permission denied/);
+  await db.exec('reset role'); await claims(founder,'gokhntekin@gmail.com'); await db.exec('set role authenticated');
+  assert.equal((await db.query("update public.app_maintenance set enabled=true,title='Bakım',message='Bekleyiniz' where id=1 returning enabled")).rows[0].enabled,true);
+  await assert.rejects(db.query("update public.app_maintenance set id=2 where id=1"),/permission denied/);
+  await db.exec('reset role'); await claims(); await db.exec('set role anon');
+  assert.deepEqual((await db.query('select enabled,title,message from public.app_maintenance where id=1')).rows[0],{enabled:true,title:'Bakım',message:'Bekleyiniz'});
+  console.log('✓ Global maintenance: guest read, admin-only updates and singleton protected by PostgreSQL RLS');
+} finally {await db.close();}

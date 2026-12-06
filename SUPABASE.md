@@ -287,3 +287,18 @@ kayıt hesaba özel cihaz kuyruğunda saklanıp yeniden denenir; tekrar denemele
 çift sayılmaz. Misafir sonuçları üye hesabına aktarılmaz. Profil ve yönetici
 listesi Realtime ile, bildirim yoksa periyodik olarak yenilenir. `0013`, eski
 uygulama sürümlerinden bekleyen kayıtların işlenmesi için korunur.
+
+### Genel bakım modu
+
+`0015_global_maintenance.sql` migration'ını önceki migration'lardan sonra ve
+uygulama güncellemesinden **önce** Supabase SQL Editor'de çalıştırın. Yönetici,
+Uygulama Ayarları'nda bakım durumunu düzenleyip “Bakım ayarını kaydet” ile
+sunucuya kaydeder. Misafirler ve üyeler ortak ayarı Realtime veya en geç beş
+saniyelik çevrimiçi yoklama ile okur. Yönetici erişimi sunucuda doğrulanır;
+bakım durumuna erişilemezse uygulama, güvenlik için içeriği açmaz ve tekrar
+deneme sunar. Yönetici girişi bakım sırasında erişilebilir kalır.
+
+Bu, güncel uygulamanın ekranlarını engelleyen bir bakım kapısıdır; eski uygulama
+sürümlerini veya Supabase API'sine doğrudan yapılan istekleri tek başına
+engellemez. Çevrimdışı cihazlar sunucudaki değişiklikleri bağlantı sağlanana
+kadar öğrenemez.

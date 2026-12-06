@@ -23,7 +23,8 @@ import { MembershipProvider, useMembership } from './lib/MembershipContext';
 import { ProfileIcon } from './components/ProfileButton';
 import { StackTabBar, type StackTabTarget } from './components/StackTabBar';
 import { APP_FRAME_BREAKPOINT, APP_FRAME_MAX_WIDTH } from './components/ModalFrame';
-import { AdminAccessProvider } from './lib/AdminAccessContext';
+import { AdminAccessProvider, useAdminAccess } from './lib/AdminAccessContext';
+import { MaintenanceProvider, useMaintenance } from './lib/MaintenanceContext';
 import { AdminGate } from './components/admin/AdminGate';
 import { hasPendingAuthRedirect } from './lib/authClient';
 import { MainTabParamList, RootStackParamList } from './lib/types';
@@ -53,7 +54,7 @@ import { SqlDeliveryScreen, sqlDeliveryRequested } from './screens/SqlDeliverySc
 // Gate before mounting the screen, so even its effects cannot run for non-admins.
 function protectAdmin(Component: React.ComponentType<any>) {
   return function ProtectedAdminRoute(props: any) {
-    return <AdminGate><Component {...props} /></AdminGate>;
+    return <AdminMaintenanceGate><AdminGate><Component {...props} /></AdminGate></AdminMaintenanceGate>;
   };
 }
 const ProtectedAdminPanel = protectAdmin(AdminPanelScreen);
@@ -65,6 +66,18 @@ const ProtectedAdminCourses = protectAdmin(AdminCoursesScreen);
 const ProtectedAdminSettings = protectAdmin(AdminSettingsScreen);
 const ProtectedAdminMembership = protectAdmin(AdminMembershipScreen);
 const ProtectedAdminReports = protectAdmin(AdminReportsScreen);
+
+// Gate every student route, including deep links and already-open quizzes.
+function protectDuringMaintenance(Component: React.ComponentType<any>) {
+  return function MaintenanceProtectedRoute(props: any) {
+    return <AdminMaintenanceGate><Component {...props} /></AdminMaintenanceGate>;
+  };
+}
+const MaintenanceCourseTopics = protectDuringMaintenance(CourseTopicsScreen);
+const MaintenanceQuiz = protectDuringMaintenance(QuizScreen);
+const MaintenanceQuizResult = protectDuringMaintenance(QuizResultScreen);
+const MaintenanceProfile = protectDuringMaintenance(ProfileScreen);
+const MaintenancePaywall = protectDuringMaintenance(MembershipPaywallScreen);
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<MainTabParamList>();
@@ -272,6 +285,9 @@ function RootNavigator() {
   const { width, height } = useWindowDimensions();
   const isWideWeb = Platform.OS === 'web' && width > APP_FRAME_BREAKPOINT;
   const membership = useMembership();
+  const { config: maintenance } = useMaintenance();
+  const { allowed: isAdmin } = useAdminAccess();
+  const maintenanceBlocked = !isAdmin && (!maintenance || maintenance.enabled);
   const navRef = useRef(createNavigationContainerRef<RootStackParamList>()).current;
   const [rootRoute, setRootRoute] = useState('MainTabs');
   const updateRootRoute = useCallback(() => {
@@ -309,7 +325,7 @@ function RootNavigator() {
   // `?sql=1` → PIN'siz, salt-okunur SQL teslim sayfası. Kasıtlı olarak en başta
   // dönülür: veri katmanı/oturum bozukken de açılabilsin (kurulumda panel
   // kilitli kalabilir; tek gereken şey SQL metnini kopyalamak).
-  if (sqlDeliveryRequested()) {
+  if (sqlDeliveryRequested() && !maintenanceBlocked) {
     return <View style={[styles.outerRoot, Platform.OS === 'web' && { height }]}><SqlDeliveryScreen /></View>;
   }
 
@@ -374,15 +390,15 @@ function RootNavigator() {
             }}
           >
             <Stack.Screen name="MainTabs" component={MainTabsScreen} />
-            <Stack.Screen name="CourseTopics" component={CourseTopicsScreen} />
+            <Stack.Screen name="CourseTopics" component={MaintenanceCourseTopics} />
             <Stack.Screen
               name="Quiz"
-              component={QuizScreen}
+              component={MaintenanceQuiz}
               options={{ gestureEnabled: false }}
             />
             <Stack.Screen
               name="QuizResult"
-              component={QuizResultScreen}
+              component={MaintenanceQuizResult}
               options={{ gestureEnabled: false }}
             />
             <Stack.Screen name="AdminPanel" component={ProtectedAdminPanel} />
@@ -395,14 +411,14 @@ function RootNavigator() {
             <Stack.Screen name="AdminMembership" component={ProtectedAdminMembership} />
             <Stack.Screen name="AdminReports" component={ProtectedAdminReports} />
             <Stack.Screen name="Auth" component={AuthScreen} />
-            <Stack.Screen name="Profile" component={ProfileScreen} />
+            <Stack.Screen name="Profile" component={MaintenanceProfile} />
             <Stack.Screen
               name="MembershipPaywall"
-              component={MembershipPaywallScreen}
+              component={MaintenancePaywall}
             />
           </Stack.Navigator>
           </View>
-          {rootRoute !== 'MainTabs' && <StackTabBar routeName={rootRoute} onSelect={selectTab} />}
+          {!maintenanceBlocked && rootRoute !== 'MainTabs' && <StackTabBar routeName={rootRoute} onSelect={selectTab} />}
         </NavigationContainer>
       </View>
     </View>
@@ -439,7 +455,9 @@ export default function App() {
           <AdminProvider>
             <MembershipProvider>
               <AdminAccessProvider>
-                <RootNavigator />
+                <MaintenanceProvider>
+                  <RootNavigator />
+                </MaintenanceProvider>
               </AdminAccessProvider>
             </MembershipProvider>
           </AdminProvider>
