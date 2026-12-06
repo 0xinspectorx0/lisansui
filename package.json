@@ -57,7 +57,7 @@
     "test:question-reports": "node scripts/question-reports-db.test.mjs && node scripts/question-reports-match.test.mjs",
     "test:admin-gate": "node scripts/admin-gate.test.mjs",
     "prebuild": "node scripts/sync-sql-copy.mjs --check",
-    "verify": "npm run sync:sql:check && npm run test:db && npm run test:approval-db && npm run test:question-reports && npm run test:content-sync && npm run test:personal-sync && npm run test:admin-gate && npm run test:home-header && npm run test:profile-badge && npm run test:scroll && npm run test:ui && npm run test:bulk && npm run test:copy && npm run migrate:content:selftest && npm run test:mixed-exam && npm run test:tips-overflow && npm run test:admin-panel-activity && npm run test:stack-tabs && npm run test:modal-width && npm run test:quiz-layout && npm run test:quiz-shuffle && npm run test:tip-card && npm run test:tip-guest && npm run test:auth-policy && npm run test:tip-course && npm run test:local-recovery && npm run test:recover-db && npm run test:quiz-question-edit && npm run test:quiz-admin-button && npm run test:result-colors && npm run test:member-stats && npm run test:review-layout",
+    "verify": "npm run sync:sql:check && npm run test:db && npm run test:approval-db && npm run test:question-reports && npm run test:content-sync && npm run test:personal-sync && npm run test:admin-gate && npm run test:home-header && npm run test:profile-badge && npm run test:scroll && npm run test:ui && npm run test:bulk && npm run test:copy && npm run migrate:content:selftest && npm run test:mixed-exam && npm run test:tips-overflow && npm run test:admin-panel-activity && npm run test:stack-tabs && npm run test:modal-width && npm run test:quiz-layout && npm run test:quiz-shuffle && npm run test:tip-card && npm run test:tip-guest && npm run test:auth-policy && npm run test:tip-course && npm run test:local-recovery && npm run test:recover-db && npm run test:quiz-question-edit && npm run test:quiz-admin-button && npm run test:result-colors && npm run test:member-stats && npm run test:review-layout && npm run test:profile-vip-view",
     "migrate:content": "node scripts/migrate-to-supabase.mjs",
     "test:quiz-layout": "node scripts/quiz-layout.test.mjs",
     "test:quiz-shuffle": "node scripts/quiz-shuffle.test.mjs",
@@ -81,7 +81,8 @@
     "test:quiz-admin-button": "node scripts/quiz-admin-button.test.mjs",
     "test:result-colors": "node scripts/test-result-colors.test.mjs",
     "test:member-stats": "node scripts/member-stats-db.test.mjs && node scripts/member-stats-client.test.mjs && node scripts/member-stats-queue.test.mjs && node scripts/live-quiz-screen.test.mjs",
-    "test:review-layout": "node scripts/review-course-layout.test.mjs"
+    "test:review-layout": "node scripts/review-course-layout.test.mjs",
+    "test:profile-vip-view": "node scripts/profile-vip-view.test.mjs"
   },
   "private": true
 }

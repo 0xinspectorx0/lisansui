@@ -24,7 +24,6 @@ assert.match(tipsScreen, /dailyTips: allTips/, 'TipsScreen ham listeyi doğrudan
 assert.match(tipsScreen, /tipsVisibleTo\(allTips, signedIn\)/);
 assert.match(tipsScreen, /navigate\('Auth', \{ mode: 'uye-ol' \}\)/, 'üye ol yönlendirmesi');
 const home = readFileSync('screens/HomeScreen.tsx', 'utf8');
-assert.match(home, /tipsVisibleTo\(dailyTips, membership\.signedIn\)/);
-assert.match(home, /const currentTip = homeTips\[/, 'ana ekran kutusu kısıtlı listeden');
+assert.doesNotMatch(home, /currentTip|tipCard|tipsVisibleTo/, 'ana ekranda hap bilgi kartı yok');
 
 console.log('✓ Üye olmayanlar hap bilgide her desteden yalnız 3 kart görür; üyeler tümünü');

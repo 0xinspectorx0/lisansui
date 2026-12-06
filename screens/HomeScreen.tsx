@@ -23,9 +23,6 @@ import { EXAM_PRESETS, useApp } from '../lib/AppContext';
 import { useAdmin } from '../lib/AdminContext';
 import { MembershipPill } from '../components/membership/ui';
 import { useMembership } from '../lib/MembershipContext';
-import { tipsVisibleTo } from '../lib/tipAccess';
-import { tipDeckOf, tipKey, tipText, tipTopicOf } from '../lib/tipCourse';
-import { useTipCourses } from '../lib/useTipCourses';
 import { useAdminAccess } from '../lib/AdminAccessContext';
 import {
   CourseId,
@@ -49,11 +46,8 @@ export const HomeScreen: React.FC = () => {
 
   const {
     catalog,
-    dailyTips,
     results,
     mistakes,
-    savedTips,
-    toggleTipSaved,
     streak,
     todayStats,
     settings,
@@ -63,19 +57,6 @@ export const HomeScreen: React.FC = () => {
   const membership = useMembership();
   const { allowed: isAdmin } = useAdminAccess();
 
-  // Üye olmayanlar ana ekrandaki hap bilgi kutusunda da her dersten yalnız ilk 3
-  // kartı görür; gizli derslerin kartları gösterilmez.
-  const tipCourses = useTipCourses();
-  const homeTips = useMemo(
-    () =>
-      tipsVisibleTo(dailyTips, membership.signedIn).filter(
-        t => !tipCourses.hiddenIds.includes(tipDeckOf(t, tipCourses.knownIds))
-      ),
-    [dailyTips, membership.signedIn, tipCourses]
-  );
-  const [tipIndex, setTipIndex] = useState<number>(() =>
-    dailyTips.length > 0 ? Math.floor(Math.random() * dailyTips.length) : 0
-  );
   const [startingMixed, setStartingMixed] = useState(false);
   const [mixedError, setMixedError] = useState<string | null>(null);
   const [goalModalOpen, setGoalModalOpen] = useState(false);
@@ -187,13 +168,6 @@ export const HomeScreen: React.FC = () => {
           : `Her dersten ${limit} ücretsiz test hakkın var`,
     };
   }, [admin.hiddenCourses, catalog, membership]);
-
-  const currentTip = homeTips[tipIndex % Math.max(1, homeTips.length)] || '';
-  const isCurrentTipSaved = !!savedTips[tipKey(currentTip)];
-  const currentTipCourse = currentTip ? tipCourses.titleOf(tipDeckOf(currentTip, tipCourses.knownIds)) : '';
-  const currentTipTopic = currentTip
-    ? tipCourses.topicTitleOf(tipDeckOf(currentTip, tipCourses.knownIds), tipTopicOf(currentTip))
-    : null;
 
   const handleStartMixedExam = async () => {
     if (startingMixed) return;
@@ -615,117 +589,6 @@ export const HomeScreen: React.FC = () => {
           />
         ))}
 
-        {/* Clean Hap Bilgi Spotlight */}
-        {currentTip.length > 0 && (
-          <View
-            style={[
-              styles.tipCard,
-              {
-                backgroundColor: colors.surface,
-                borderColor: colors.border,
-              },
-            ]}
-          >
-            <View style={styles.tipHeader}>
-              <View style={styles.tipTitleWrap}>
-                <Ionicons name="bulb-outline" size={17} color={colors.warning} />
-                <Text style={[styles.tipHeaderLabel, { color: colors.text }]}>
-                  Hap Bilgi
-                </Text>
-                <Text style={[styles.tipCounter, { color: colors.textMuted }]} numberOfLines={1}>
-                  {(tipIndex % homeTips.length) + 1}/{homeTips.length} • {currentTipCourse}
-                </Text>
-              </View>
-
-              <Pressable
-                onPress={() => tabNav.navigate('TipsTab')}
-                hitSlop={8}
-                style={styles.tipAllBtn}
-              >
-                <Text style={[styles.tipAllText, { color: colors.primary }]}>
-                  Tümünü Gör
-                </Text>
-                <Ionicons name="arrow-forward" size={14} color={colors.primary} />
-              </Pressable>
-            </View>
-
-            {!!currentTipTopic && (
-              <Text style={[styles.tipTopic, { color: colors.primary }]} numberOfLines={1} testID="home-tip-topic">
-                {currentTipTopic}
-              </Text>
-            )}
-            <Text style={[styles.tipBody, { color: colors.text }]}>
-              {tipText(currentTip)}
-            </Text>
-
-            <View style={styles.tipActions}>
-              <Pressable
-                onPress={() => toggleTipSaved(tipKey(currentTip))}
-                style={[
-                  styles.tipMiniBtn,
-                  {
-                    backgroundColor: isCurrentTipSaved
-                      ? colors.warningSoft
-                      : colors.surfaceSecondary,
-                  },
-                ]}
-              >
-                <Ionicons
-                  name={isCurrentTipSaved ? 'bookmark' : 'bookmark-outline'}
-                  size={15}
-                  color={isCurrentTipSaved ? colors.warning : colors.textSecondary}
-                />
-                <Text
-                  style={[
-                    styles.tipMiniBtnText,
-                    {
-                      color: isCurrentTipSaved
-                        ? colors.warning
-                        : colors.textSecondary,
-                    },
-                  ]}
-                >
-                  {isCurrentTipSaved ? 'Kaydedildi' : 'Kaydet'}
-                </Text>
-              </Pressable>
-
-              <View style={styles.tipNavPair}>
-                <Pressable
-                  onPress={() =>
-                    setTipIndex(prev =>
-                      (prev % homeTips.length) === 0 ? homeTips.length - 1 : (prev % homeTips.length) - 1
-                    )
-                  }
-                  style={[
-                    styles.tipArrowBtn,
-                    { backgroundColor: colors.surfaceSecondary },
-                  ]}
-                >
-                  <Ionicons
-                    name="chevron-back"
-                    size={16}
-                    color={colors.textSecondary}
-                  />
-                </Pressable>
-                <Pressable
-                  onPress={() =>
-                    setTipIndex(prev => ((prev % Math.max(1, homeTips.length)) + 1) % Math.max(1, homeTips.length))
-                  }
-                  style={[
-                    styles.tipArrowBtn,
-                    { backgroundColor: colors.surfaceSecondary },
-                  ]}
-                >
-                  <Ionicons
-                    name="chevron-forward"
-                    size={16}
-                    color={colors.textSecondary}
-                  />
-                </Pressable>
-              </View>
-            </View>
-          </View>
-        )}
       </ScrollView>
 
       {/* Goal & Exam Target Settings Modal */}
@@ -1121,84 +984,6 @@ const styles = StyleSheet.create({
   sectionHint: {
     fontSize: 12,
     fontWeight: '500',
-  },
-  tipCard: {
-    borderRadius: 18,
-    borderWidth: 1,
-    padding: 16,
-    marginTop: 10,
-    gap: 12,
-  },
-  tipHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  tipTitleWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    flexShrink: 1,
-    minWidth: 0,
-  },
-  tipHeaderLabel: {
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  tipCounter: {
-    fontSize: 12,
-    fontWeight: '600',
-    flexShrink: 1,
-  },
-  tipAllBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  tipAllText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  tipTopic: {
-    fontSize: 12,
-    fontWeight: '800',
-    marginBottom: 4,
-  },
-  tipBody: {
-    fontSize: 14,
-    lineHeight: 21,
-    fontWeight: '500',
-  },
-  tipActions: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  tipMiniBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
-  },
-  tipMiniBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  tipNavPair: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 6,
-  },
-  tipArrowBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   modalBackdrop: {
     flex: 1,
