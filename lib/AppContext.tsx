@@ -93,10 +93,10 @@ const DEFAULT_SETTINGS: UserSettings = {
 let localMemberId: string | null = null;
 /** Membership layer registers itself here so every finished test is mirrored to Supabase. */
 let testCompletionListener:
-  | ((courseId: CourseId | 'genel', summary: { total: number; correct: number; wrong: number; countUsage: boolean }) => void)
+  | ((courseId: CourseId | 'genel', summary: { total: number; correct: number; wrong: number; countUsage: boolean; sessionId?: string; ownerUserId?: string }) => void)
   | null = null;
 export function setTestCompletionListener(
-  fn: ((courseId: CourseId | 'genel', summary: { total: number; correct: number; wrong: number; countUsage: boolean }) => void) | null
+  fn: ((courseId: CourseId | 'genel', summary: { total: number; correct: number; wrong: number; countUsage: boolean; sessionId?: string; ownerUserId?: string }) => void) | null
 ): void {
   testCompletionListener = fn;
 }
@@ -598,6 +598,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         // Saved normal/mixed tests retain their existing quota behavior. Practice
         // sessions count towards statistics without consuming a course quota.
         countUsage: !!saveKey,
+        sessionId: session.statsSessionId,
+        ownerUserId: session.statsOwnerUserId,
       });
 
       // Update mistakes: add newly wrong questions; optionally clear mastered mistakes

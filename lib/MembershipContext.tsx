@@ -14,7 +14,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { CourseId, TestResult, TopicMeta } from './types';
@@ -48,6 +48,8 @@ import {
 } from './cloudApi';
 import { setTestCompletionListener, useApp } from './AppContext';
 import { restFetch } from './sbGateway';
+import { MemberStatsQueue } from './memberStatsQueue';
+import { watchMemberUpdates } from './watchMemberUpdates';
 import { useAdmin } from './AdminContext';
 import { bindMember, resetUserDataStatus } from './userDataSync';
 import { passwordLengthError, passwordTooShort } from './passwordPolicy';
@@ -117,7 +119,8 @@ interface MembershipContextValue {
   /** Karma exam needs both: its own slot and at least one course with quota. */
   canStartMixed: (catalog: Record<CourseId, TopicMeta[]>) => boolean;
   /** Called after a test is finished so the cloud counters stay current. */
-  reportTestCompleted: (courseId: CourseId | 'genel', result: { total: number; correct: number; wrong: number; countUsage: boolean }) => void;
+  reportTestCompleted: (courseId: CourseId | 'genel', result: { total: number; correct: number; wrong: number; countUsage: boolean; sessionId?: string; ownerUserId?: string }) => void;
+  statsSyncError: string | null;
 
   restoreFromCloud: () => Promise<{ ok: boolean; restored: number; reason?: string }>;
   /** Usage counted on this device for the signed-in member (push it with syncUsageToCloud). */
@@ -197,7 +200,11 @@ export const MembershipProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [cloudStatus, setCloudStatus] = useState<CloudStatus>('unknown');
   const [cloudMessage, setCloudMessage] = useState<string | null>(null);
   const [membersVersion, setMembersVersion] = useState(0);
+  const [statsSyncError, setStatsSyncError] = useState<string | null>(null);
   const memberRef = useRef<MemberDoc | null>(null);
+  const statsQueueRef = useRef<{ userId: string; queue: MemberStatsQueue } | null>(null);
+  const statsRevision = useRef(0);
+  const refreshSequence = useRef(0);
   memberRef.current = member;
 
   const applyMember = useCallback((next: MemberDoc | null) => {
@@ -243,6 +250,43 @@ export const MembershipProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     setCloudStatus(res.reason === 'denied' ? 'denied' : res.reason === 'offline' ? 'offline' : 'error');
     setCloudMessage(res.error || 'Supabase işlemi başarısız');
   }, []);
+
+  // Create synchronously on the first answer too, before an effect has run.
+  const ensureStatsQueue = useCallback((userId: string) => {
+    if (statsQueueRef.current?.userId === userId) return statsQueueRef.current.queue;
+    statsQueueRef.current?.queue.close();
+    const queue = new MemberStatsQueue(userId, stats => {
+      const current = memberRef.current;
+      if (!current || current.authUid !== userId) return;
+      statsRevision.current++;
+      applyMember({ ...current, ...stats });
+      setStatsSyncError(null);
+    }, message => {
+      if (memberRef.current?.authUid === userId) setStatsSyncError(message);
+    });
+    statsQueueRef.current = { userId, queue };
+    return queue;
+  }, [applyMember]);
+
+  // Pending, idempotent events survive restarts and are scoped to the account.
+  useEffect(() => {
+    const userId = member?.authUid;
+    setStatsSyncError(null);
+    if (!userId) return;
+    const queue = ensureStatsQueue(userId);
+    void queue.flush();
+    const timer = setInterval(() => void queue.flush(), 10000);
+    const app = AppState.addEventListener('change', state => { if (state === 'active') void queue.flush(); });
+    const online = () => void queue.flush();
+    if (typeof window !== 'undefined') window.addEventListener('online', online);
+    return () => {
+      if (statsQueueRef.current?.queue === queue) statsQueueRef.current = null;
+      queue.close();
+      clearInterval(timer);
+      app.remove();
+      if (typeof window !== 'undefined') window.removeEventListener('online', online);
+    };
+  }, [member?.authUid, ensureStatsQueue]);
 
   // Keep the admin panel's device row and the cloud document in step with real usage.
   useEffect(() => {
@@ -761,10 +805,14 @@ export const MembershipProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   const refreshMember = useCallback(async () => {
     const id = memberRef.current?.id;
+    const authUid = memberRef.current?.authUid;
     if (!id) return;
+    const revision = statsRevision.current;
+    const sequence = ++refreshSequence.current;
     const res = await fetchMemberDoc(id);
+    if (memberRef.current?.id !== id || memberRef.current?.authUid !== authUid || sequence !== refreshSequence.current || revision !== statsRevision.current) return;
     if (res.ok && res.data && canEnterMembership(res.data.status)) {
-      applyMember(res.data);
+      applyMember({ ...res.data, ...(authUid ? { authUid } : {}) });
       setCloudStatus('online');
     } else if (res.ok) {
       await signOut();
@@ -773,6 +821,11 @@ export const MembershipProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       noteCloud(res);
     }
   }, [applyMember, noteCloud, signOut]);
+
+  useEffect(() => {
+    if (!member?.authUid) return;
+    return watchMemberUpdates(() => void refreshMember());
+  }, [member?.authUid, refreshMember]);
 
   const updateProfile = useCallback<MembershipContextValue['updateProfile']>(
     async patch => {
@@ -977,6 +1030,11 @@ export const MembershipProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     (courseId, r) => {
       const owner = memberRef.current;
       if (!owner) return;
+      if (r.sessionId) {
+        if (!r.ownerUserId || r.ownerUserId !== owner.authUid) return;
+        void ensureStatsQueue(r.ownerUserId).enqueue({ kind: 'completed', sessionId: r.sessionId, courseId, correct: r.correct, wrong: r.wrong, countUsage: r.countUsage });
+        return;
+      }
       if (!owner.authUid) {
         noteCloud({ ok: false, reason: 'error', error: 'Test istatistikleri için oturum kimliği bulunamadı. Yeniden giriş yapın.' });
         return;
@@ -1012,7 +1070,7 @@ export const MembershipProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       };
       statsChain.current = statsChain.current.then(job, job);
     },
-    [applyMember, noteCloud]
+    [applyMember, noteCloud, ensureStatsQueue]
   );
   // The completion listener is installed once; keep its callback current.
   reportRef.current = reportTestCompleted;
@@ -1220,6 +1278,7 @@ export const MembershipProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       canStart,
       canStartMixed,
       reportTestCompleted,
+      statsSyncError,
       restoreFromCloud,
       localUsageSnapshot,
       syncUsageToCloud,
@@ -1258,6 +1317,7 @@ export const MembershipProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       canStart,
       canStartMixed,
       reportTestCompleted,
+      statsSyncError,
       restoreFromCloud,
       localUsageSnapshot,
       syncUsageToCloud,

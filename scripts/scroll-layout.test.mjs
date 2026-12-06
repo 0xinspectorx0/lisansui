@@ -29,10 +29,10 @@ assert.match(src('components/admin/VipGate.tsx'), /<ScrollView/, 'VIP lock suppo
 assert.doesNotMatch(Object.keys(routeFiles).map(n => src(`screens/${n}.tsx`)).join('\n'), /scrollEnabled=\{false\}|onMoveShouldSetResponder|onStartShouldSetResponderCapture|touchAction:\s*['"]none['"]/, 'screens must not suppress scroll gestures');
 
 const mock = {
-  'react-native': `import React from 'react'; const el = tag => ({children,...p}) => React.createElement(tag, {}, children); export const View=el('div'), Text=el('span'), Pressable=el('button'), ScrollView=el('section'); export const StyleSheet={create: s=>s};`,
+  'react-native': `import React from 'react'; const el = tag => ({children,...p}) => React.createElement(tag, {}, children); export const View=el('div'), Text=el('span'), Pressable=el('button'), ScrollView=el('section'); export const StyleSheet={create: s=>s}; export const AppState={currentState:'active'};`,
   'react-native-safe-area-context': `import React from 'react'; export const SafeAreaView=({children})=>React.createElement('main',null,children);`,
   '@expo/vector-icons/Ionicons': `import React from 'react'; export default ()=>React.createElement('i');`,
-  '@react-navigation/native': `export const useNavigation=()=>({canGoBack:()=>false,navigate(){}});`,
+  '@react-navigation/native': `export const useNavigation=()=>({canGoBack:()=>false,navigate(){}}); export const useIsFocused=()=>true;`,
   '../lib/theme': `export const useAppTheme=()=>({colors:{}}); export const COURSES={tarih:{title:'Tarih'}};`,
   '../lib/AppContext': `export const useApp=()=>({catalog:{tarih:[]},settings:{dailyGoal:10},updateSettings(){}});`,
   '../lib/AdminAccessContext': `export const useAdminAccess=()=>({allowed:false});`,

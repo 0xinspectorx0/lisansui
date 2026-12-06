@@ -1,10 +1,10 @@
 import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
+import { watchMemberUpdates } from './watchMemberUpdates';
 
-/** Refresh the visible admin list while foregrounded, and immediately on return.
- * This is polling, not a Supabase Realtime subscription; changes can take up to
- * one interval plus request time to appear. Never overlap scheduled reads.
+/** Refresh on Realtime invalidation, foreground and a polling fallback.
+ * Never overlap scheduled reads.
  */
 export function useMemberListRefresh(refresh: () => Promise<unknown>, version: number) {
   const focused = useIsFocused();
@@ -37,6 +37,7 @@ export function useMemberListRefresh(refresh: () => Promise<unknown>, version: n
       }
     };
     void run();
+    const stopWatching = watchMemberUpdates(() => void run());
     const timer = setInterval(() => void run(), 5000);
     const subscription = AppState.addEventListener('change', state => {
       if (state === 'active') void run();
@@ -44,6 +45,7 @@ export function useMemberListRefresh(refresh: () => Promise<unknown>, version: n
     return () => {
       active.current = false;
       clearInterval(timer);
+      stopWatching();
       subscription.remove();
     };
   }, [focused, version]);

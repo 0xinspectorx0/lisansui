@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useNavigation } from '@react-navigation/native';
+import { useIsFocused, useNavigation } from '@react-navigation/native';
 
 import { useAppTheme, COURSES } from '../lib/theme';
 import { useApp } from '../lib/AppContext';
@@ -25,6 +25,7 @@ import { PASSWORD_HINT, passwordTooShort } from '../lib/passwordPolicy';
 export const ProfileScreen: React.FC = () => {
   const { colors } = useAppTheme();
   const navigation = useNavigation<any>();
+  const focused = useIsFocused();
   const { catalog } = useApp();
   const membership = useMembership();
   const { member, signedIn, isVip, quota, busy, error } = membership;
@@ -39,6 +40,15 @@ export const ProfileScreen: React.FC = () => {
   const [pwNext, setPwNext] = useState('');
   const [confirm, setConfirm] = useState<'signout' | 'delete' | null>(null);
   const [deletePw, setDeletePw] = useState('');
+
+  // Realtime is preferred; polling also keeps an open profile fresh if it is unavailable.
+  useEffect(() => {
+    if (!signedIn || !focused) return;
+    const timer = setInterval(() => {
+      if (AppState.currentState !== 'background') void membership.refreshMember();
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [signedIn, focused, membership.refreshMember]);
 
   useEffect(() => {
     if (member) {
@@ -110,6 +120,12 @@ export const ProfileScreen: React.FC = () => {
 
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 34, gap: 12 }} keyboardShouldPersistTaps="handled">
         <CloudStatusBanner compact />
+        {!!membership.statsSyncError && (
+          <View accessibilityRole="alert" style={[styles.note, { backgroundColor: colors.dangerSoft, borderColor: colors.border }]}>
+            <Ionicons name="cloud-offline-outline" size={15} color={colors.danger} />
+            <Text style={{ flex: 1, fontSize: 12, color: colors.danger }}>İstatistikler henüz kaydedilemedi. {membership.statsSyncError}</Text>
+          </View>
+        )}
         <AdminCard style={{ gap: 10 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
             <View style={[styles.avatar, { backgroundColor: colors.primarySoft }]}>
