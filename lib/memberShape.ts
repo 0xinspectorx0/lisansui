@@ -338,7 +338,7 @@ export function coerceMemberFields(
   const netFixed =
     net === null || !Number.isFinite(net)
       ? 0
-      : Math.min(MEMBER_COUNTER_MAX, Math.max(MEMBER_NETSUM_MIN, Math.round(net * 10) / 10));
+      : Math.min(MEMBER_COUNTER_MAX, Math.max(MEMBER_NETSUM_MIN, Math.round(net * 100) / 100));
   // Kural `is number` diyor: ondalık net'i doubleValue olarak koru (integerValue yuvarlardı).
   touch('netSum', Number.isInteger(netFixed) ? I(netFixed) : { doubleValue: netFixed });
 

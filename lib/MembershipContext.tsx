@@ -47,6 +47,7 @@ import {
   writeMembershipSelf,
 } from './cloudApi';
 import { setTestCompletionListener, useApp } from './AppContext';
+import { restFetch } from './sbGateway';
 import { useAdmin } from './AdminContext';
 import { bindMember, resetUserDataStatus } from './userDataSync';
 import { passwordLengthError, passwordTooShort } from './passwordPolicy';
@@ -116,7 +117,7 @@ interface MembershipContextValue {
   /** Karma exam needs both: its own slot and at least one course with quota. */
   canStartMixed: (catalog: Record<CourseId, TopicMeta[]>) => boolean;
   /** Called after a test is finished so the cloud counters stay current. */
-  reportTestCompleted: (courseId: CourseId | 'genel', result: { total: number; correct: number; wrong: number }) => void;
+  reportTestCompleted: (courseId: CourseId | 'genel', result: { total: number; correct: number; wrong: number; countUsage: boolean }) => void;
 
   restoreFromCloud: () => Promise<{ ok: boolean; restored: number; reason?: string }>;
   /** Usage counted on this device for the signed-in member (push it with syncUsageToCloud). */
@@ -964,43 +965,57 @@ export const MembershipProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }
     Object.values(results).forEach(r => {
       if ((r.memberId ?? GUEST_PROFILE) !== profileId) return;
-      questionsSolved += r.total;
+      questionsSolved += r.correct + r.wrong;
       netSum += r.net;
     });
     return { courseUsage, testsCompleted, questionsSolved, netSum };
   }, [catalog, results, profileId]);
 
-  /** Mirrors counters to the member document (best effort, debounced). */
+  // Serialize requests in this client. The server updates atomically across devices.
+  const statsChain = useRef<Promise<void>>(Promise.resolve());
   const reportTestCompleted = useCallback<MembershipContextValue['reportTestCompleted']>(
     (courseId, r) => {
-      const current = memberRef.current;
-      if (!current) return;
-      const answered = r.correct + r.wrong;
-      const next: MemberDoc = {
-        ...current,
-        testsCompleted: (current.testsCompleted || 0) + 1,
-        questionsSolved: (current.questionsSolved || 0) + answered,
-        netSum: Math.round(((current.netSum || 0) + answered / 4) * 10) / 10,
-        courseUsage: {
-          ...(current.courseUsage || {}),
-          [courseId]: (current.courseUsage?.[courseId] || 0) + 1,
-        },
+      const owner = memberRef.current;
+      if (!owner) return;
+      if (!owner.authUid) {
+        noteCloud({ ok: false, reason: 'error', error: 'Test istatistikleri için oturum kimliği bulunamadı. Yeniden giriş yapın.' });
+        return;
+      }
+      const job = async () => {
+        if (memberRef.current?.id !== owner.id || memberRef.current?.authUid !== owner.authUid) return;
+        try {
+          const res = await restFetch('rpc/kpss_record_test_stats', '', {
+            method: 'POST',
+            body: JSON.stringify({ p_user_id: owner.authUid, p_course_id: courseId, p_correct: r.correct, p_wrong: r.wrong, p_count_usage: r.countUsage }),
+          });
+          if (!res.ok) {
+            const detail = await res.text();
+            if (memberRef.current?.id !== owner.id || memberRef.current?.authUid !== owner.authUid) return;
+            noteCloud({ ok: false, reason: res.status === 403 ? 'denied' : 'error', error: `Test istatistikleri kaydedilemedi (HTTP ${res.status}): ${detail}` });
+            return;
+          }
+          const stats = await res.json();
+          const current = memberRef.current;
+          if (current?.id !== owner.id || current?.authUid !== owner.authUid) return;
+          if (typeof stats?.testsCompleted !== 'number' || typeof stats?.questionsSolved !== 'number' ||
+              typeof stats?.netSum !== 'number' || !stats?.courseUsage || typeof stats.courseUsage !== 'object') {
+            noteCloud({ ok: false, reason: 'error', error: 'Test istatistikleri için geçersiz sunucu yanıtı.' });
+            return;
+          }
+          applyMember({ ...current, testsCompleted: stats.testsCompleted, questionsSolved: stats.questionsSolved,
+            netSum: stats.netSum, courseUsage: stats.courseUsage });
+          noteCloud({ ok: true });
+        } catch (e) {
+          if (memberRef.current?.id !== owner.id || memberRef.current?.authUid !== owner.authUid) return;
+          noteCloud({ ok: false, reason: 'offline', error: `Test istatistikleri kaydedilemedi: ${String(e)}` });
+        }
       };
-      applyMember(next);
-      // SAYAÇLAR BEKLETİLMEZ: test biter bitmez Supabase'a yazılır (debounce yok).
-      // Kasa yalnızca buluttaki belgeyi gösterir; cihazdaki sayaç kaynak değildir.
-      const payload = {
-        testsCompleted: next.testsCompleted,
-        questionsSolved: next.questionsSolved,
-        netSum: next.netSum,
-        courseUsage: next.courseUsage,
-      } as unknown as MemberDoc;
-      void patchMemberDoc(next.id, payload).then(res => {
-        if (!res.ok) noteCloud(res);
-      });
+      statsChain.current = statsChain.current.then(job, job);
     },
     [applyMember, noteCloud]
   );
+  // The completion listener is installed once; keep its callback current.
+  reportRef.current = reportTestCompleted;
 
   /**
    * Imports the member's cloud-mirrored usage into the local result store so the

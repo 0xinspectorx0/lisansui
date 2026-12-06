@@ -242,7 +242,7 @@ function rawMemberToFields(m: MemberDoc): Record<string, FbValue> {
     note: s(m.note),
     testsCompleted: n(m.testsCompleted),
     questionsSolved: n(m.questionsSolved),
-    netSum: num(Math.round((m.netSum || 0) * 10) / 10),
+    netSum: num(Math.round((m.netSum || 0) * 100) / 100),
     courseUsage: {
       mapValue: {
         fields: Object.fromEntries(

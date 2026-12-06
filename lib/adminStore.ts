@@ -559,12 +559,12 @@ export function bumpLocalUsage(
     if (!u.isLocal) return u;
     return {
       ...u,
-      solved: u.solved + stats.total,
-      net: u.net + stats.correct - stats.total * 0.25,
+      solved: u.solved + stats.correct + stats.wrong,
+      net: u.net + stats.correct - stats.wrong * 0.25,
       streak: Math.max(1, u.streak),
       lastActiveAt: new Date().toISOString().slice(0, 10),
       testsCompleted: (u.testsCompleted ?? 0) + 1,
-      questionsSolved: (u.questionsSolved ?? 0) + stats.total,
+      questionsSolved: (u.questionsSolved ?? 0) + stats.correct + stats.wrong,
     };
   });
 }
@@ -631,7 +631,7 @@ export function syncMembersIntoAdmin(
     joinedAt: (m.createdAt || '').slice(0, 10) || '—',
     lastActiveAt: (m.lastLoginAt || '').slice(0, 10) || '—',
     solved: m.questionsSolved,
-    net: Math.round(m.netSum * 10) / 10,
+    net: Math.round(m.netSum * 100) / 100,
     streak: 0,
     exam: m.exam,
     city: m.city,
