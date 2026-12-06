@@ -139,8 +139,7 @@ assert.match(screen, /DECK_STORAGE_KEY/, 'son seçilen deste hatırlanır');
 assert.match(screen, /: decks\[0\]\?\.key \?\? null/, 'varsayılan ilk ders');
 assert.ok(!/learnedTips\[(tip|item|currentTip|t)\]/.test(screen), 'işaretler tipKey ile');
 const home = readFileSync('screens/HomeScreen.tsx', 'utf8');
-assert.match(home, /\{tipText\(currentTip\)\}/, 'ana ekranda etiket görünmez');
-assert.match(home, /savedTips\[tipKey\(currentTip\)\]/);
+assert.doesNotMatch(home, /currentTip|tipCard|tipKey/, 'hap bilgi kartları yalnız kendi sayfasında');
 const admin = readFileSync('screens/AdminTipsScreen.tsx', 'utf8');
 assert.match(admin, /testID="admin-tip-course-filter"/, 'panelde ders süzgeci');
 assert.match(admin, /admin\.addTip\(encoded/, 'yeni madde derse bağlanır');
@@ -156,7 +155,6 @@ assert.match(admin, /<TipTopicCarpet[\s\S]*?testID="admin-tip-topic-filter"[\s\S
 assert.match(admin, /const encoded = encodeTip\(draftCourse, draft, draftTopic\)/, 'kart halıdan seçilen konuya eklenir');
 assert.match(screen, /topicLabel=\{topicLabelOf\(currentTip\)\}/, 'kartın üstünde konu');
 assert.match(screen, /testID="tip-list-topic"/, 'listede konu');
-assert.match(home, /testID="home-tip-topic"/, 'ana ekran kutusunda konu');
 assert.match(readFileSync('components/TipFlashcard.tsx', 'utf8'), /testID="tip-topic"/, 'kart bileşeni konuyu yazar');
 const sql = readFileSync('supabase/tips_set_topic.sql', 'utf8');
 assert.match(sql, /'\[ders:tarih\|konu:' \|\| v_doc \|\| '\] '/, 'SQL uygulamanın etiket biçimini yazar');

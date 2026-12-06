@@ -7,8 +7,9 @@ import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { useAppTheme, COURSES } from '../lib/theme';
 import { useApp } from '../lib/AppContext';
 import { useMembership } from '../lib/MembershipContext';
+import { useAdmin } from '../lib/AdminContext';
 import { CourseId } from '../lib/types';
-import { PLAN_LABEL, STATUS_LABEL, daysLeft } from '../lib/membership';
+import { STATUS_LABEL, daysLeft } from '../lib/membership';
 import {
   AdminButton,
   AdminCard,
@@ -28,6 +29,7 @@ export const ProfileScreen: React.FC = () => {
   const focused = useIsFocused();
   const { catalog } = useApp();
   const membership = useMembership();
+  const { localUser } = useAdmin();
   const { member, signedIn, isVip, quota, busy, error } = membership;
 
   const [nameDraft, setNameDraft] = useState('');
@@ -71,6 +73,14 @@ export const ProfileScreen: React.FC = () => {
 
   const totalUsed = rows.reduce((s, r) => s + r.used, 0);
   const left = member ? daysLeft(member.vipExpiresAt) : null;
+  // Display the duration from the same source that grants the current VIP access.
+  const vipPlan = membership.vipSource === 'local-admin' ? localUser.vipPlan : member?.vipPlan;
+  const vipExpiry = membership.vipSource === 'local-admin' ? localUser.vipExpiresAt : member?.vipExpiresAt;
+  const vipDays = daysLeft(vipExpiry);
+  const vipDuration = vipPlan === 'lifetime' ? 'Süresiz VIP'
+    : vipDays === null ? 'VIP süresi belirtilmemiş'
+      : vipDays >= 0 ? `${vipDays} gün kaldı` : 'VIP süresi dolmuş';
+  const privilegedMember = member && member.role !== 'user';
   const goBackSafe = () => {
     if (navigation.canGoBack()) navigation.goBack();
     else navigation.navigate('MainTabs');
@@ -145,18 +155,22 @@ export const ProfileScreen: React.FC = () => {
           </View>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
             <AdminChip
-              label={isVip ? `VIP • ${PLAN_LABEL[member!.vipPlan]}` : 'Ücretsiz plan'}
+              label={isVip ? 'VIP' : 'VIP değil'}
               tone={isVip ? 'warning' : 'success'}
               icon={isVip ? 'diamond' : 'person-outline'}
             />
-            <AdminChip label={STATUS_LABEL[member!.status]} tone={member!.status === 'active' ? 'success' : 'danger'} compact />
-            <AdminChip label={`Rol: ${member!.role}`} tone="info" compact />
-            {left !== null && (
+            {isVip && (
               <AdminChip
-                label={left >= 0 ? `${left} gün kaldı` : `${Math.abs(left)} gün önce bitti`}
-                tone={left >= 0 ? (left <= 7 ? 'warning' : 'success') : 'danger'}
+                label={vipDuration}
+                tone={vipPlan !== 'lifetime' && vipDays !== null && vipDays < 0 ? 'danger' : vipPlan !== 'lifetime' && vipDays !== null && vipDays <= 7 ? 'warning' : 'success'}
                 compact
               />
+            )}
+            {privilegedMember && (
+              <>
+                <AdminChip label={STATUS_LABEL[member!.status]} tone={member!.status === 'active' ? 'success' : 'danger'} compact />
+                <AdminChip label={`Rol: ${member!.role}`} tone="info" compact />
+              </>
             )}
           </View>
           <View style={styles.miniGrid}>
@@ -164,9 +178,11 @@ export const ProfileScreen: React.FC = () => {
             <MiniCell label="Çözülen soru" value={(member!.questionsSolved || 0).toLocaleString('tr-TR')} />
             <MiniCell label="Kayıtlı ders" value={String(Object.keys(member!.courseUsage || {}).length)} />
           </View>
-          <Text style={{ fontSize: 11, color: colors.textMuted, lineHeight: 16 }}>
-            Üye kimliği: {member!.id} — bu kayıt doğrudan Supabase’daki üyelik belgen.
-          </Text>
+          {privilegedMember && (
+            <Text style={{ fontSize: 11, color: colors.textMuted, lineHeight: 16 }}>
+              Üye kimliği: {member!.id} — bu kayıt doğrudan Supabase’daki üyelik belgen.
+            </Text>
+          )}
         </AdminCard>
 
         {!isVip && <MembershipCta reason={member!.vip && left !== null && left < 0 ? 'expired' : 'none'} />}
