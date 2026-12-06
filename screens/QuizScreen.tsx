@@ -17,6 +17,9 @@ import * as Haptics from 'expo-haptics';
 import { useAppTheme } from '../lib/theme';
 import { useApp } from '../lib/AppContext';
 import { useAdmin } from '../lib/AdminContext';
+import { useAdminAccess } from '../lib/AdminAccessContext';
+import { QuizQuestionEditor } from '../components/QuizQuestionEditor';
+import { applyQuizQuestionEdit } from '../lib/quizQuestionEdit';
 import { RootStackParamList } from '../lib/types';
 import { formatDuration, formatQuestionLayout } from '../lib/textUtils';
 import { QuestionNavStrip } from '../components/QuestionNavStrip';
@@ -28,18 +31,19 @@ type Props = NativeStackScreenProps<RootStackParamList, 'Quiz'>;
 const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E'];
 
 export const QuizScreen: React.FC<Props> = ({ route, navigation }) => {
-  const session = route.params?.session || {
+  const [session, setSession] = useState(() => route.params?.session || {
     title: 'Test',
     courseId: 'genel' as const,
     mode: 'normal' as const,
     questions: [],
-  };
+  });
   const goBackSafe = useCallback(() => {
     if (navigation.canGoBack()) navigation.goBack();
     else navigation.navigate('MainTabs');
   }, [navigation]);
   const { colors } = useAppTheme();
   const admin = useAdmin();
+  const { allowed: isAdmin } = useAdminAccess();
   const {
     isFavorite,
     toggleFavorite,
@@ -55,6 +59,7 @@ export const QuizScreen: React.FC<Props> = ({ route, navigation }) => {
   );
   const [exitModalVisible, setExitModalVisible] = useState(false);
   const [reportVisible, setReportVisible] = useState(false);
+  const [editing, setEditing] = useState(false);
   const { signedIn } = useMembership();
 
   const answersRef = useRef(answers);
@@ -261,6 +266,12 @@ export const QuizScreen: React.FC<Props> = ({ route, navigation }) => {
         />
       </View>
 
+      {isAdmin && admin.cloudWrite.error && (
+        <Pressable onPress={() => void admin.retryCloudWrites()} style={{ padding: 10, backgroundColor: colors.dangerSoft }} accessibilityRole="button">
+          <Text style={{ color: colors.danger, fontSize: 12 }}>{admin.cloudWrite.error} · Yeniden dene</Text>
+        </Pressable>
+      )}
+
       {/* Soru numarası şeridi: 20'ye kadar sığar; fazlası tekerlek / sürükleme ile kayar */}
       <QuestionNavStrip
         questions={session.questions}
@@ -282,6 +293,17 @@ export const QuizScreen: React.FC<Props> = ({ route, navigation }) => {
             { backgroundColor: colors.surface, borderColor: colors.border },
           ]}
         >
+          {isAdmin && session.mode === 'normal' && (currentQuestion.topicDocId || session.topicDocId) && (
+            <Pressable
+              onPress={() => setEditing(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Soruyu düzenle"
+              testID="edit-question-button"
+              style={[styles.editQuestionButton, { backgroundColor: colors.surfaceSecondary }]}
+            >
+              <Ionicons name="pencil" size={18} color={colors.primary} />
+            </Pressable>
+          )}
           {wasPreviousMistake && (
             <View
               style={[
@@ -493,6 +515,24 @@ export const QuizScreen: React.FC<Props> = ({ route, navigation }) => {
         )}
       </View>
 
+      {editing && isAdmin && session.mode === 'normal' && (currentQuestion.topicDocId || session.topicDocId) && (
+        <QuizQuestionEditor
+          question={currentQuestion}
+          topicDocId={(currentQuestion.topicDocId || session.topicDocId)!}
+          onClose={() => setEditing(false)}
+          onSaved={(original, updated) => {
+            const result = applyQuizQuestionEdit(currentQuestion, original, updated);
+            setSession(previous => ({ ...previous, questions: previous.questions.map((q, i) => i === currentIndex ? result.question : q) }));
+            if (result.resetAnswer) setAnswers(previous => {
+              const next = { ...previous };
+              delete next[currentIndex];
+              return next;
+            });
+            setEditing(false);
+          }}
+        />
+      )}
+
       {/* Hatalı soru bildirimi */}
       <ReportQuestionModal
         visible={reportVisible}
@@ -653,6 +693,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     padding: 16,
     gap: 10,
+  },
+  editQuestionButton: {
+    alignSelf: 'flex-end',
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   prevMistakeBadge: {
     alignSelf: 'flex-start',
