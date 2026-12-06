@@ -78,6 +78,9 @@ export interface QuizSessionPayload {
   questions: Question[];
   timedMinutes?: number | null;
   autoClearMistakes?: boolean;
+  /** Identifies one quiz run for idempotent per-answer statistics. */
+  statsSessionId?: string;
+  statsOwnerUserId?: string;
 }
 
 export interface QuizResultPayload {

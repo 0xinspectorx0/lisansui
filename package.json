@@ -80,7 +80,7 @@
     "test:quiz-question-edit": "node scripts/quiz-question-edit.test.mjs",
     "test:quiz-admin-button": "node scripts/quiz-admin-button.test.mjs",
     "test:result-colors": "node scripts/test-result-colors.test.mjs",
-    "test:member-stats": "node scripts/member-stats-db.test.mjs && node scripts/member-stats-client.test.mjs"
+    "test:member-stats": "node scripts/member-stats-db.test.mjs && node scripts/member-stats-client.test.mjs && node scripts/member-stats-queue.test.mjs && node scripts/live-quiz-screen.test.mjs"
   },
   "private": true
 }

@@ -277,3 +277,13 @@ açık, atomik bir işlemle günceller ve netleri iki ondalıkla saklar. Mevcut
 `user_tests` kayıtlarından sayaçlar geri doldurulur; tekrarlanan konu testleri
 test geçmişinde eski kaydın üzerine yazıldığı için, eksik geçmişten toplam net
 kesin olarak yeniden oluşturulamıyorsa önceki değer korunur.
+
+### Tamamlanan testlerin anlık istatistikleri
+
+`0012` ve `0013` sonrasında `0014_completed_quiz_stats.sql` migration'ını
+uygulayın. Yeni uygulama, yalnız test tamamlandığında sonuçları tek işlemle
+veritabanına yazar. Testten kaydetmeden çıkılırsa sayaçlar artmaz. Ağ hatasında
+kayıt hesaba özel cihaz kuyruğunda saklanıp yeniden denenir; tekrar denemeler
+çift sayılmaz. Misafir sonuçları üye hesabına aktarılmaz. Profil ve yönetici
+listesi Realtime ile, bildirim yoksa periyodik olarak yenilenir. `0013`, eski
+uygulama sürümlerinden bekleyen kayıtların işlenmesi için korunur.

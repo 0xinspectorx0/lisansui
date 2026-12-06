@@ -60,7 +60,11 @@ export const QuizScreen: React.FC<Props> = ({ route, navigation }) => {
   const [exitModalVisible, setExitModalVisible] = useState(false);
   const [reportVisible, setReportVisible] = useState(false);
   const [editing, setEditing] = useState(false);
-  const { signedIn } = useMembership();
+  const { signedIn, member, statsSyncError } = useMembership();
+  const statsRun = useRef({
+    id: `${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}_${Math.random().toString(36).slice(2)}`,
+    owner: member?.authUid || '',
+  });
 
   const answersRef = useRef(answers);
   answersRef.current = answers;
@@ -76,7 +80,7 @@ export const QuizScreen: React.FC<Props> = ({ route, navigation }) => {
     if (finishedRef.current) return;
     finishedRef.current = true;
     const resultPayload = finalizeQuizSession(
-      session,
+      { ...session, statsSessionId: statsRun.current.id, statsOwnerUserId: statsRun.current.owner },
       answersRef.current,
       elapsedRef.current
     );
@@ -111,8 +115,9 @@ export const QuizScreen: React.FC<Props> = ({ route, navigation }) => {
   }, [currentQuestion, mistakes, session.mode]);
 
   const handleSelectOption = (optionIdx: number) => {
-    if (isAnswered || !currentQuestion) return;
+    if (answersRef.current[currentIndex] !== undefined || !currentQuestion) return;
     const isCorrect = optionIdx === currentQuestion.answer;
+    answersRef.current = { ...answersRef.current, [currentIndex]: optionIdx };
     if (Platform.OS !== 'web') {
       Haptics.notificationAsync(
         isCorrect
@@ -272,6 +277,12 @@ export const QuizScreen: React.FC<Props> = ({ route, navigation }) => {
         </Pressable>
       )}
 
+      {signedIn && !!statsSyncError && (
+        <View accessibilityRole="alert" style={{ paddingHorizontal: 16, paddingVertical: 8, backgroundColor: colors.dangerSoft }}>
+          <Text style={{ color: colors.danger, fontSize: 12 }}>İstatistikler henüz kaydedilemedi. {statsSyncError}</Text>
+        </View>
+      )}
+
       {/* Soru numarası şeridi: 20'ye kadar sığar; fazlası tekerlek / sürükleme ile kayar */}
       <QuestionNavStrip
         questions={session.questions}
@@ -353,6 +364,7 @@ export const QuizScreen: React.FC<Props> = ({ route, navigation }) => {
             return (
               <Pressable
                 key={idx}
+                testID={`quiz-option-${idx}`}
                 disabled={isAnswered}
                 onPress={() => handleSelectOption(idx)}
                 style={({ pressed }) => [
@@ -505,6 +517,7 @@ export const QuizScreen: React.FC<Props> = ({ route, navigation }) => {
         ) : (
           <Pressable
             onPress={finishQuiz}
+            testID="finish-quiz-button"
             style={[styles.nextBtn, { backgroundColor: colors.success }]}
           >
             <Ionicons name="checkmark-done" size={18} color="#FFFFFF" />
@@ -523,11 +536,12 @@ export const QuizScreen: React.FC<Props> = ({ route, navigation }) => {
           onSaved={(original, updated) => {
             const result = applyQuizQuestionEdit(currentQuestion, original, updated);
             setSession(previous => ({ ...previous, questions: previous.questions.map((q, i) => i === currentIndex ? result.question : q) }));
-            if (result.resetAnswer) setAnswers(previous => {
-              const next = { ...previous };
+            if (result.resetAnswer) {
+              const next = { ...answersRef.current };
               delete next[currentIndex];
-              return next;
-            });
+              answersRef.current = next;
+              setAnswers(next);
+            }
             setEditing(false);
           }}
         />
@@ -572,6 +586,7 @@ export const QuizScreen: React.FC<Props> = ({ route, navigation }) => {
             <Text style={[styles.modalDesc, { color: colors.textSecondary }]}>
               Şu ana kadar {answeredCount} soruyu işaretlediniz. İsterseniz testi
               şimdi bitirip sonucunuzu kaydedebilirsiniz.
+
             </Text>
 
             <View style={styles.modalActions}>
