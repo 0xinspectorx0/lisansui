@@ -267,3 +267,13 @@ Kişisel veri türleri halen bütün belge olarak yazıldığından, aynı alan�
 cihazda eşzamanlı değiştirilmesi çakışabilir; çevrimdışı yazılar için kalıcı
 otomatik yeniden gönderme kuyruğu henüz yoktur. Realtime devre dışıysa açık
 cihazlar, uygulama tekrar öne geldiğinde yeniden okur.
+
+## Test istatistikleri
+
+Mevcut projede `supabase/migrations/0012_member_test_stats.sql` dosyasını önceki
+migration'lardan sonra Supabase SQL Editor'de çalıştırın. Uygulamayı yayınlamak
+SQL değişikliğini kendiliğinden uygulamaz. Bu migration sayaçları oturum sahibine
+açık, atomik bir işlemle günceller ve netleri iki ondalıkla saklar. Mevcut
+`user_tests` kayıtlarından sayaçlar geri doldurulur; tekrarlanan konu testleri
+test geçmişinde eski kaydın üzerine yazıldığı için, eksik geçmişten toplam net
+kesin olarak yeniden oluşturulamıyorsa önceki değer korunur.
