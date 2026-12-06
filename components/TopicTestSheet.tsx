@@ -14,6 +14,7 @@ import { Question, TestResult, TopicMeta } from '../lib/types';
 import { useAppTheme } from '../lib/theme';
 import { formatNet, shuffleArray } from '../lib/textUtils';
 import { ModalFrame } from './ModalFrame';
+import { TestResultDecoration } from './TestResultDecoration';
 
 const DEFAULT_QUESTIONS_PER_TEST = 20;
 
@@ -288,12 +289,6 @@ export const TopicTestSheet: React.FC<TopicTestSheetProps> = ({
                 showsVerticalScrollIndicator={false}
                 renderItem={({ item }) => {
                   const res = item.savedResult;
-                  const pct =
-                    res && res.total > 0
-                      ? Math.round((res.correct / res.total) * 100)
-                      : null;
-                  const solvedGood = pct !== null && pct >= 70;
-                  const solvedMid = pct !== null && pct >= 45 && pct < 70;
 
                   return (
                     <Pressable
@@ -315,27 +310,19 @@ export const TopicTestSheet: React.FC<TopicTestSheetProps> = ({
                       }}
                       style={({ pressed }) => [
                         styles.testCard,
+                        res && styles.solvedTestCard,
                         {
-                          backgroundColor: res
-                            ? solvedGood
-                              ? colors.successSoft
-                              : solvedMid
-                              ? colors.warningSoft
-                              : colors.dangerSoft
-                            : colors.surfaceSecondary,
-                          borderColor: res
-                            ? solvedGood
-                              ? colors.success
-                              : solvedMid
-                              ? colors.warning
-                              : colors.danger
-                            : item.locked
-                            ? colors.warning
-                            : colors.border,
+                          backgroundColor: colors.surfaceSecondary,
+                          borderColor: item.locked ? colors.warning : colors.border,
                           opacity: item.locked ? 0.75 : pressed ? 0.86 : 1,
                         },
                       ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={res
+                        ? `Test ${item.index + 1}, ${res.correct} doğru, ${res.wrong} yanlış, ${res.blank} boş, ${formatNet(res.net)} net`
+                        : `Test ${item.index + 1}, ${item.locked ? 'hak bitti' : `${item.slice.length} soru`}`}
                     >
+                      {res && <TestResultDecoration result={res} colors={colors} />}
                       <View style={styles.testCardTop}>
                         <Text style={[styles.testTitle, { color: colors.text }]}>
                           Test {item.index + 1}
@@ -344,13 +331,7 @@ export const TopicTestSheet: React.FC<TopicTestSheetProps> = ({
                           <Ionicons
                             name="checkmark-circle"
                             size={16}
-                            color={
-                              solvedGood
-                                ? colors.success
-                                : solvedMid
-                                ? colors.warning
-                                : colors.danger
-                            }
+                            color={colors.success}
                           />
                         ) : item.locked ? (
                           <Ionicons name="lock-closed" size={15} color={colors.warning} />
@@ -364,19 +345,8 @@ export const TopicTestSheet: React.FC<TopicTestSheetProps> = ({
                       </View>
 
                       {res ? (
-                        <Text
-                          style={[
-                            styles.testMeta,
-                            {
-                              color: solvedGood
-                                ? colors.success
-                                : solvedMid
-                                ? colors.warning
-                                : colors.danger,
-                            },
-                          ]}
-                        >
-                          {res.correct}D {res.wrong}Y • {formatNet(res.net)} Net
+                        <Text style={[styles.testMeta, { color: colors.textSecondary }]}>
+                          {formatNet(res.net)} Net
                         </Text>
                       ) : (
                         <Text
@@ -559,6 +529,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 13,
     paddingVertical: 12,
     gap: 4,
+    overflow: 'hidden',
+  },
+  solvedTestCard: {
+    paddingBottom: 36,
   },
   testCardTop: {
     flexDirection: 'row',
