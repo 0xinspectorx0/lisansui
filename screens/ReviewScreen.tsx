@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import {
   FlatList,
   Pressable,
-  ScrollView,
   StyleSheet,
   Switch,
   Text,
@@ -270,13 +269,11 @@ export const ReviewScreen: React.FC = () => {
 
       {/* Course Filter Chips */}
       <View style={styles.chipsContainer}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipsScroll}
-        >
+        <View style={styles.chipsWrap}>
           <Pressable
             onPress={() => setCourseFilter('all')}
+            accessibilityRole="button"
+            accessibilityState={{ selected: courseFilter === 'all' }}
             style={[
               styles.chip,
               {
@@ -288,6 +285,7 @@ export const ReviewScreen: React.FC = () => {
             ]}
           >
             <Text
+              numberOfLines={1}
               style={[
                 styles.chipText,
                 {
@@ -306,6 +304,8 @@ export const ReviewScreen: React.FC = () => {
               <Pressable
                 key={c.id}
                 onPress={() => setCourseFilter(c.id)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
                 style={[
                   styles.chip,
                   {
@@ -315,6 +315,7 @@ export const ReviewScreen: React.FC = () => {
                 ]}
               >
                 <Text
+                  numberOfLines={1}
                   style={[
                     styles.chipText,
                     { color: active ? '#FFFFFF' : colors.textSecondary },
@@ -325,7 +326,7 @@ export const ReviewScreen: React.FC = () => {
               </Pressable>
             );
           })}
-        </ScrollView>
+        </View>
       </View>
 
       {/* Action Bar when items exist */}
@@ -452,26 +453,33 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     paddingVertical: 8,
+    minWidth: 0,
     borderRadius: 9,
   },
   segBtnText: {
+    flexShrink: 1,
     fontSize: 13,
     fontWeight: '700',
   },
   chipsContainer: {
     marginBottom: 10,
   },
-  chipsScroll: {
+  chipsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     paddingHorizontal: 18,
     gap: 8,
   },
   chip: {
+    maxWidth: '100%',
+    flexShrink: 1,
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 999,
     borderWidth: 1,
   },
   chipText: {
+    flexShrink: 1,
     fontSize: 12,
     fontWeight: '700',
   },
@@ -485,10 +493,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    height: 46,
+    minHeight: 46,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     borderRadius: 14,
   },
   solveBtnText: {
+    flexShrink: 1,
+    textAlign: 'center',
     color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '800',
