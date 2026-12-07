@@ -19,6 +19,7 @@ import {
   AdminSheet,
 } from '../components/admin/ui';
 import { AdminGate } from '../components/admin/AdminGate';
+import { AnnouncementTicker } from '../components/AnnouncementTicker';
 
 const SHORTCUTS: {
   id: string;
@@ -176,21 +177,13 @@ export const AdminPanelScreen: React.FC = () => {
                   : colors.primary
               }
             />
-            <Text
+            <AnnouncementTicker
+              text={announcement.text}
               style={[
                 styles.bannerText,
-                {
-                  color:
-                    announcement.tone === 'warning'
-                      ? colors.warning
-                      : announcement.tone === 'success'
-                      ? colors.success
-                      : colors.primary,
-                },
+                { color: announcement.tone === 'warning' ? colors.warning : announcement.tone === 'success' ? colors.success : colors.primary },
               ]}
-            >
-              {announcement.text}
-            </Text>
+            />
           </View>
         )}
 
@@ -442,7 +435,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     marginBottom: 12,
   },
-  bannerText: { flex: 1, fontSize: 12, fontWeight: '700', lineHeight: 17 },
+  bannerText: { fontSize: 12, fontWeight: '700', lineHeight: 17 },
   statGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 6 },
   statCell: { flexBasis: '31%', flexGrow: 1, borderRadius: 14, borderWidth: 1, padding: 10, gap: 3 },
   statValue: { fontSize: 17, fontWeight: '900' },
