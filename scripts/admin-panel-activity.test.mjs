@@ -10,6 +10,7 @@ const mocks={
   '../lib/theme': `export const useAppTheme=()=>({colors:{}});`,
   '../lib/AppContext': `export const useApp=()=>({catalog:{},refreshAllCourses:async()=>{}});`,
   '../lib/AdminContext': `export const useAdmin=()=>({users:[],activity:globalThis.__activity,overrides:{},isVip:false,localUser:{id:'1',role:'admin'},announcement:{enabled:false},maintenanceActive:false,tips:[],courseOrder:[],hiddenCourses:[]});`,
+  '../components/AnnouncementTicker': `import React from 'react';export const AnnouncementTicker=({text})=>React.createElement('span',null,text);`,
   '../lib/MaintenanceContext': `export const useMaintenance=()=>({config:{enabled:false}});`,
   '../lib/adminStore': `export const ALL_COURSE_IDS=[];`,
   '../components/admin/AdminGate': `import React from 'react'; export const AdminGate=({children})=>React.createElement('div',null,children);`,

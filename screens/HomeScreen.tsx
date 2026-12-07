@@ -37,6 +37,7 @@ import {
   prepareQuizQuestions,
 } from '../lib/textUtils';
 import { CourseCard } from '../components/CourseCard';
+import { AnnouncementTicker } from '../components/AnnouncementTicker';
 
 const GOAL_OPTIONS = [20, 40, 60, 100, 150];
 
@@ -351,21 +352,13 @@ export const HomeScreen: React.FC = () => {
                   : colors.primary
               }
             />
-            <Text
-              numberOfLines={2}
-              style={[
-                styles.adminBannerText,
-                {
-                  color: maintenance?.enabled
-                    ? colors.danger
-                    : colors.textSecondary,
-                },
-              ]}
-            >
-              {maintenance?.enabled
-                ? maintenance?.message
-                : admin.announcement.text}
-            </Text>
+            {maintenance?.enabled ? (
+              <Text numberOfLines={2} style={[styles.adminBannerText, { color: colors.danger, flex: 1 }]}>
+                {maintenance.message}
+              </Text>
+            ) : (
+              <AnnouncementTicker text={admin.announcement.text} style={[styles.adminBannerText, { color: colors.textSecondary }]} />
+            )}
             <Pressable
               onPress={() => stackNav.navigate('AdminSettings')}
               hitSlop={8}
@@ -786,7 +779,6 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   adminBannerText: {
-    flex: 1,
     fontSize: 12,
     fontWeight: '700',
     lineHeight: 17,
