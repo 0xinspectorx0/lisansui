@@ -12,6 +12,7 @@ import { CourseId } from '../lib/types';
 import { PLAN_LABEL } from '../lib/membership';
 import { AdminButton, AdminCard, AdminChip, AdminRow, AdminSectionTitle } from '../components/admin/ui';
 import { CloudStatusBanner, MembershipCta, QuotaList } from '../components/membership/ui';
+import { MIN_DAILY_GOAL } from '../lib/personalPreferences';
 
 const PLANS: { id: 'monthly' | 'yearly' | 'lifetime'; label: string; price: string; perk: string; save?: string }[] = [
   { id: 'monthly', label: 'Aylık', price: '₺149', perk: 'Tüm bölümler + sınırsız test' },
@@ -143,7 +144,7 @@ export const MembershipPaywallScreen: React.FC = () => {
                   tone="neutral"
                   label={`${settings.dailyGoal} soru`}
                   icon="options-outline"
-                  onPress={() => updateSettings({ dailyGoal: Math.max(10, settings.dailyGoal - 20) })}
+                  onPress={() => updateSettings({ dailyGoal: Math.max(MIN_DAILY_GOAL, settings.dailyGoal - 20) })}
                 />
               </View>
             </AdminCard>

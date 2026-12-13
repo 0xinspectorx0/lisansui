@@ -17,6 +17,7 @@ import {
 } from '../lib/contentCopy';
 import { useAdmin } from '../lib/AdminContext';
 import { useMaintenance } from '../lib/MaintenanceContext';
+import { isValidExamDate, useExamDate } from '../lib/ExamDateContext';
 import { formatRecoverySummary } from '../lib/localRecovery';
 import { COURSES } from '../lib/theme';
 import { useApp } from '../lib/AppContext';
@@ -63,6 +64,62 @@ export const AdminSettingsScreen: React.FC = () => {
     setMaintenanceDirty(true);
     setMaintenanceNotice(null);
   };
+
+  const examCalendar = useExamDate();
+  const cloudExamDateLoaded = examCalendar.config !== null;
+  const cloudExamDate = examCalendar.config?.examDateOverride ?? null;
+  const [examDateDraft, setExamDateDraft] = useState('');
+  const [examDateDirty, setExamDateDirty] = useState(false);
+  const [examDateBusy, setExamDateBusy] = useState(false);
+  const [examDateNotice, setExamDateNotice] = useState<string | null>(null);
+  const [examDateInputError, setExamDateInputError] = useState<string | null>(null);
+  const examDateSaving = React.useRef(false);
+  const examDateEditVersion = React.useRef(0);
+  React.useEffect(() => {
+    // Another admin's changes update an untouched form, but never erase a draft.
+    if (cloudExamDateLoaded && !examDateDirty) setExamDateDraft(cloudExamDate || '');
+  }, [cloudExamDate, cloudExamDateLoaded, examDateDirty]);
+  const editExamDate = (value: string) => {
+    ++examDateEditVersion.current;
+    setExamDateDraft(value);
+    setExamDateDirty(true);
+    setExamDateNotice(null);
+    setExamDateInputError(null);
+  };
+  const saveExamDate = async () => {
+    // A ref closes the small gap before the disabled button is re-rendered.
+    if (examDateSaving.current) return;
+    const next = examDateDraft.trim();
+    setExamDateNotice(null);
+    if (next && !isValidExamDate(next)) {
+      setExamDateInputError('Geçerli bir tarih girin (ör. 2027-07-18).');
+      return;
+    }
+    const editVersion = examDateEditVersion.current;
+    setExamDateInputError(null);
+    examDateSaving.current = true;
+    setExamDateBusy(true);
+    try {
+      const ok = await examCalendar.save(next || null);
+      if (!ok) return;
+      if (examDateEditVersion.current === editVersion) {
+        setExamDateDraft(next);
+        setExamDateDirty(false);
+        setExamDateNotice(
+          next
+            ? `Sınav tarihi (${next}) tüm cihazlar için kaydedildi.`
+            : 'Genel sınav tarihi kaldırıldı; cihazlar kendi sınav seçimlerine dönecek.'
+        );
+      } else {
+        // The first value reached the cloud, but a newer keystroke is still a draft.
+        setExamDateNotice('Önceki tarih buluta kaydedildi. Son düzenlemenizi de ayrıca kaydedin.');
+      }
+    } finally {
+      examDateSaving.current = false;
+      setExamDateBusy(false);
+    }
+  };
+
   const membershipPolicy = settings.membership;
 
   const [dataSheet, setDataSheet] = useState<'export' | 'import' | null>(null);
@@ -460,6 +517,77 @@ export const AdminSettingsScreen: React.FC = () => {
           />
         </AdminCard>
 
+        {/* Global exam calendar */}
+        <AdminSectionTitle
+          label="Sınav tarihi (tüm cihazlar)"
+          hint="Ana ekrandaki geri sayımın ortak Supabase takvimi"
+        />
+        <AdminCard>
+          <AdminField
+            label="Genel sınav tarihi"
+            value={examDateDraft}
+            onChangeText={editExamDate}
+            autoCapitalize="none"
+            maxLength={10}
+            placeholder="2027-07-18"
+            hint="yyyy-aa-gg biçiminde yazıp kaydedin. Alanı boş bırakıp kaydederseniz her kullanıcı kendi sınav seçimine döner."
+          />
+          <View style={styles.dataRow}>
+            <AdminButton
+              small
+              flex
+              icon="cloud-upload-outline"
+              label={examDateBusy ? 'Kaydediliyor…' : 'Sınav tarihini kaydet'}
+              disabled={examDateBusy || !examDateDirty || !cloudExamDateLoaded}
+              onPress={() => void saveExamDate()}
+            />
+            <AdminButton
+              small
+              tone="neutral"
+              icon="close-outline"
+              label="Alanı temizle"
+              disabled={examDateBusy || !examDateDraft}
+              onPress={() => editExamDate('')}
+            />
+          </View>
+          <Text style={{ fontSize: 11.5, color: colors.textMuted, lineHeight: 17 }}>
+            {cloudExamDateLoaded
+              ? cloudExamDate
+                ? `Buluttaki ortak tarih: ${cloudExamDate}`
+                : 'Bulutta genel tarih yok; kullanıcıların sınav seçimi kullanılıyor.'
+              : 'Ortak takvim okunuyor…'}
+          </Text>
+          {!!examDateNotice && (
+            <Text testID="exam-date-notice" style={{ color: colors.success, fontSize: 12, lineHeight: 17 }}>
+              {examDateNotice}
+            </Text>
+          )}
+          {!!examDateInputError && (
+            <Text accessibilityRole="alert" style={{ color: colors.danger, fontSize: 12, lineHeight: 17 }}>
+              {examDateInputError}
+            </Text>
+          )}
+          {!!examCalendar.error && (
+            <Text accessibilityRole="alert" style={{ color: colors.danger, fontSize: 12, lineHeight: 17 }}>
+              Sınav tarihi eşitlenemedi: {examCalendar.error}
+            </Text>
+          )}
+          {!cloudExamDateLoaded && (
+            <>
+              <Text style={{ color: colors.warning, fontSize: 11.5, lineHeight: 17 }}>
+                Supabase’de 0016_global_exam_date.sql migration’ı uygulanmış olmalıdır.
+              </Text>
+              <AdminButton
+                small
+                tone="neutral"
+                icon="refresh-outline"
+                label="Ortak takvimi yeniden oku"
+                onPress={() => void examCalendar.refresh()}
+              />
+            </>
+          )}
+        </AdminCard>
+
         {/* Defaults */}
         <AdminSectionTitle
           label="Varsayılanlar"
@@ -500,13 +628,6 @@ export const AdminSettingsScreen: React.FC = () => {
             Test soruları her girişte karışık sırayla gelir (aynı teste tekrar girildiğinde sıra bir
             öncekiyle aynı olmaz).
           </Text>
-          <AdminField
-            label="Sınav tarihi override"
-            value={settings.examDateOverride || ''}
-            onChangeText={t => patchSettings({ examDateOverride: t.trim() || null })}
-            placeholder="yyyy-aa-gg — boş: preset kullanılır"
-            hint="Dolduğunda ana ekrandaki geri sayım tüm kullanıcılar için bu tarihi baz alır."
-          />
         </AdminCard>
 
         {/* Kurtarma: buluttaki içerik silindiyse cihazdaki kopyadan geri yükle */}

@@ -41,6 +41,23 @@ import {
   type UserDataKind,
 } from './userDataSync';
 import { calcKpssNet } from './textUtils';
+import {
+  DEFAULT_USER_SETTINGS,
+  normalizeUserSettings,
+  type UserSettings,
+} from './personalPreferences';
+
+export { EXAM_PRESETS } from './personalPreferences';
+export type { ExamPreset, UserSettings } from './personalPreferences';
+
+export interface SaveSettingsResult {
+  ok: boolean;
+  /** true only after Supabase accepted the row for this user's Auth UID. */
+  cloud: boolean;
+  /** A response belonging to an account that is no longer active; callers ignore it. */
+  stale?: boolean;
+  error?: string;
+}
 
 const STORAGE_KEYS = {
   RESULTS: '@kpss_results_v2',
@@ -60,31 +77,6 @@ export function personalCacheKey(key: string, binding: MemberBinding | null): st
   if (!binding) return key;
   return `@kpss_user:${encodeURIComponent(binding.userId || binding.email.toLowerCase())}:${key}`;
 }
-
-export interface ExamPreset {
-  id: string;
-  label: string;
-  dateIso: string;
-}
-
-export const EXAM_PRESETS: ExamPreset[] = [
-  { id: 'lisans_2027', label: 'KPSS Lisans (GY-GK)', dateIso: '2027-07-18' },
-  { id: 'ags_2027', label: 'MEB-AGS / ÖABT', dateIso: '2027-07-25' },
-  { id: 'onlisans_2028', label: 'KPSS Ön Lisans', dateIso: '2028-09-03' },
-  { id: 'ortaogretim_2028', label: 'KPSS Ortaöğretim', dateIso: '2028-09-17' },
-];
-
-interface UserSettings {
-  dailyGoal: number;
-  examPresetId: string;
-  autoClearMistakes: boolean;
-}
-
-const DEFAULT_SETTINGS: UserSettings = {
-  dailyGoal: 60,
-  examPresetId: 'lisans_2027',
-  autoClearMistakes: true,
-};
 
 /**
  * Results are scoped to the device profile so switching accounts cannot inherit
@@ -148,6 +140,8 @@ interface AppContextValue {
   toggleTipLearned: (tip: string) => void;
   toggleTipSaved: (tip: string) => void;
   updateSettings: (patch: Partial<UserSettings>) => void;
+  /** Persists the whole settings payload under the signed-in user's settings row. */
+  saveSettings: (patch: Partial<UserSettings>) => Promise<SaveSettingsResult>;
   recordFocusMinutes: (minutes: number) => void;
   /** Merges cloud-mirrored test entries so a fresh device cannot dodge the free quota. */
   updateResultsWithMember: (incoming: Record<string, TestResult>) => void;
@@ -186,7 +180,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     focusMinutes: 0,
   });
   const [totalFocusMinutes, setTotalFocusMinutes] = useState<number>(0);
-  const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
+  const [settings, setSettings] = useState<UserSettings>({ ...DEFAULT_USER_SETTINGS });
   const [adminRevision, setAdminRevision] = useState(0);
   const tipsRequestRef = useRef(0);
   const hasCloudTipsRef = useRef(false);
@@ -255,7 +249,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       [STORAGE_KEYS.STUDIED_TOPICS]: {}, [STORAGE_KEYS.LEARNED_TIPS]: {}, [STORAGE_KEYS.SAVED_TIPS]: {},
       [STORAGE_KEYS.STREAK]: { current: 0, best: 0, lastDate: null },
       [STORAGE_KEYS.DAILY_STATS]: { date: getTodayKey(), solved: 0, correct: 0, wrong: 0, focusMinutes: 0 },
-      [STORAGE_KEYS.FOCUS_TOTAL]: 0, [STORAGE_KEYS.SETTINGS]: DEFAULT_SETTINGS,
+      [STORAGE_KEYS.FOCUS_TOTAL]: 0, [STORAGE_KEYS.SETTINGS]: DEFAULT_USER_SETTINGS,
     };
     const apply = (key: string, value: any) => {
       if (value == null) return;
@@ -272,7 +266,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         case STORAGE_KEYS.DAILY_STATS:
           setTodayStats(value.date === getTodayKey() ? value : defaults[key] as DailyStats); break;
         case STORAGE_KEYS.FOCUS_TOTAL: setTotalFocusMinutes(Number(value) || 0); break;
-        case STORAGE_KEYS.SETTINGS: setSettings({ ...DEFAULT_SETTINGS, ...value }); break;
+        case STORAGE_KEYS.SETTINGS: setSettings(normalizeUserSettings(value)); break;
       }
     };
     const initialRevisions = { ...revisionsRef.current };
@@ -468,11 +462,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateSettings = useCallback((patch: Partial<UserSettings>) => {
     setSettings(prev => {
-      const next = { ...prev, ...patch };
+      const next = normalizeUserSettings({ ...prev, ...patch });
       persistLocal(STORAGE_KEYS.SETTINGS, next);
       return next;
     });
-  }, []);
+  }, [persistLocal]);
+
+  const saveSettings = useCallback(async (patch: Partial<UserSettings>): Promise<SaveSettingsResult> => {
+    const next = normalizeUserSettings({ ...settings, ...patch });
+    const key = STORAGE_KEYS.SETTINGS;
+    const owner = currentBinding();
+
+    // Guests and legacy UID-less sessions remain honest device-local profiles.
+    if (!owner?.userId) {
+      setSettings(next);
+      persistLocal(key, next);
+      return { ok: true, cloud: false };
+    }
+
+    // Block realtime reads from replacing this in-flight payload with an older
+    // snapshot. The local state/cache change only after Supabase accepts it.
+    const revision = (revisionsRef.current[key] || 0) + 1;
+    revisionsRef.current[key] = revision;
+    pendingRef.current[key] = next;
+    const result = await pushUserData('settings', next);
+    const active = currentBinding();
+    const sameOwner = active?.userId === owner.userId &&
+      active?.email.toLowerCase() === owner.email.toLowerCase();
+    if (!sameOwner) {
+      return { ok: false, cloud: true, stale: true };
+    }
+    if (revisionsRef.current[key] !== revision) {
+      return { ok: false, cloud: true, error: 'Ayarlar bu sırada değişti; son düzenlemenizi yeniden kaydedin.' };
+    }
+    if (!result.ok) {
+      delete pendingRef.current[key];
+      return { ok: false, cloud: true, error: result.error || 'Supabase ayarları kaydedemedi.' };
+    }
+
+    setSettings(next);
+    delete pendingRef.current[key];
+    await AsyncStorage.setItem(personalCacheKey(key, owner), JSON.stringify(next)).catch(() => {});
+    return { ok: true, cloud: true };
+  }, [persistLocal, settings]);
 
   const bumpStreakIfNeeded = useCallback(() => {
     if (getAdminState().settings.featureFlags.streak === false) return;
@@ -725,6 +757,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       toggleTipLearned,
       toggleTipSaved,
       updateSettings,
+      saveSettings,
       recordFocusMinutes,
       updateResultsWithMember,
       finalizeQuizSession,
@@ -756,6 +789,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       toggleTipLearned,
       toggleTipSaved,
       updateSettings,
+      saveSettings,
       recordFocusMinutes,
       updateResultsWithMember,
       finalizeQuizSession,

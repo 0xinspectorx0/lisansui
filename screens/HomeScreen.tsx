@@ -1,13 +1,15 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -22,6 +24,7 @@ import { COURSE_LIST, COURSES, useAppTheme } from '../lib/theme';
 import { EXAM_PRESETS, useApp } from '../lib/AppContext';
 import { useAdmin } from '../lib/AdminContext';
 import { useMaintenance } from '../lib/MaintenanceContext';
+import { useExamDate } from '../lib/ExamDateContext';
 import { MembershipPill } from '../components/membership/ui';
 import { useMembership } from '../lib/MembershipContext';
 import { useAdminAccess } from '../lib/AdminAccessContext';
@@ -38,6 +41,14 @@ import {
 } from '../lib/textUtils';
 import { CourseCard } from '../components/CourseCard';
 import { AnnouncementTicker } from '../components/AnnouncementTicker';
+import {
+  MAX_DAILY_GOAL,
+  MAX_EXAM_NAME_LENGTH,
+  MIN_DAILY_GOAL,
+  resolveExamPreference,
+  settingsFromDraft,
+  type ExamPreferenceMode,
+} from '../lib/personalPreferences';
 
 const GOAL_OPTIONS = [20, 40, 60, 100, 150];
 
@@ -53,16 +64,43 @@ export const HomeScreen: React.FC = () => {
     streak,
     todayStats,
     settings,
-    updateSettings,
+    saveSettings,
   } = useApp();
   const admin = useAdmin();
   const { config: maintenance } = useMaintenance();
+  const { config: examCalendar } = useExamDate();
   const membership = useMembership();
   const { allowed: isAdmin } = useAdminAccess();
 
   const [startingMixed, setStartingMixed] = useState(false);
   const [mixedError, setMixedError] = useState<string | null>(null);
   const [goalModalOpen, setGoalModalOpen] = useState(false);
+  const [goalDraft, setGoalDraft] = useState(String(settings.dailyGoal));
+  const [examModeDraft, setExamModeDraft] = useState<ExamPreferenceMode>(settings.examMode);
+  const [presetDraft, setPresetDraft] = useState(settings.examPresetId);
+  const [examNameDraft, setExamNameDraft] = useState(settings.customExamName);
+  const [examDateDraft, setExamDateDraft] = useState(settings.customExamDate || '');
+  const [preferencesBusy, setPreferencesBusy] = useState(false);
+  const preferencesSaving = React.useRef(false);
+  const preferenceOperation = React.useRef(0);
+  const [preferenceFeedback, setPreferenceFeedback] = useState<{
+    tone: 'success' | 'warning' | 'error';
+    text: string;
+  } | null>(null);
+  const canSyncPreferences = !!(membership.signedIn && membership.member?.authUid);
+  const preferenceOwnerKey = membership.signedIn
+    ? membership.member?.authUid || `legacy:${membership.member?.email.toLowerCase() || 'unknown'}`
+    : 'guest';
+
+  // A late response from account A must neither display feedback nor clear the
+  // saving lock of a newer save started after switching to account B.
+  useEffect(() => {
+    preferenceOperation.current += 1;
+    preferencesSaving.current = false;
+    setPreferencesBusy(false);
+    setGoalModalOpen(false);
+    setPreferenceFeedback(null);
+  }, [preferenceOwnerKey]);
 
   const totalLiveQuestions = useMemo(() => {
     const visible = new Set(
@@ -82,11 +120,13 @@ export const HomeScreen: React.FC = () => {
     );
   }, [settings.examPresetId]);
 
-  /** Admin can pin a global exam date; otherwise the user's preset wins. */
-  const examTargetIso = admin.examDateOverride || selectedExam.dateIso;
-  const examLabel = admin.examDateOverride
-    ? `${selectedExam.label} • yönetici takvimi`
-    : selectedExam.label;
+  /** Personal exam customization wins, then the admin calendar, then the preset. */
+  const resolvedExam = useMemo(
+    () => resolveExamPreference(settings, selectedExam, examCalendar?.examDateOverride),
+    [settings, selectedExam, examCalendar?.examDateOverride]
+  );
+  const examTargetIso = resolvedExam.dateIso;
+  const examLabel = resolvedExam.label;
 
   const daysUntilExam = useMemo(() => {
     const target = new Date(examTargetIso + 'T09:00:00').getTime();
@@ -94,6 +134,77 @@ export const HomeScreen: React.FC = () => {
     const diff = Math.ceil((target - now) / (1000 * 60 * 60 * 24));
     return Math.max(0, diff);
   }, [examTargetIso]);
+
+  const openGoalModal = () => {
+    setGoalDraft(String(settings.dailyGoal));
+    setExamModeDraft(settings.examMode);
+    setPresetDraft(settings.examPresetId);
+    setExamNameDraft(settings.customExamName || selectedExam.label);
+    setExamDateDraft(settings.customExamDate || resolvedExam.dateIso);
+    setPreferenceFeedback(null);
+    setGoalModalOpen(true);
+  };
+  const closeGoalModal = () => {
+    if (preferencesSaving.current) return;
+    setPreferenceFeedback(previous => previous?.tone === 'error' ? null : previous);
+    setGoalModalOpen(false);
+  };
+  const selectExamPreset = (preset: (typeof EXAM_PRESETS)[number]) => {
+    setPresetDraft(preset.id);
+    setExamModeDraft('preset');
+    setExamNameDraft(preset.label);
+    setExamDateDraft(examCalendar?.examDateOverride || preset.dateIso);
+    setPreferenceFeedback(null);
+  };
+  const selectExamMode = (mode: ExamPreferenceMode) => {
+    setExamModeDraft(mode);
+    setPreferenceFeedback(null);
+  };
+  const savePreferences = async () => {
+    if (preferencesSaving.current) return;
+    const built = settingsFromDraft(settings, {
+      dailyGoal: goalDraft,
+      examPresetId: presetDraft,
+      examMode: examModeDraft,
+      customExamName: examNameDraft,
+      customExamDate: examDateDraft,
+    });
+    if (!built.ok) {
+      setPreferenceFeedback({ tone: 'error', text: built.error });
+      return;
+    }
+
+    preferencesSaving.current = true;
+    const operation = ++preferenceOperation.current;
+    setPreferencesBusy(true);
+    setPreferenceFeedback(null);
+    try {
+      const result = await saveSettings(built.settings);
+      if (result.stale || preferenceOperation.current !== operation) return;
+      if (!result.ok) {
+        setPreferenceFeedback({
+          tone: 'error',
+          text: result.error || 'Ayarlar Supabase’e kaydedilemedi. Bağlantınızı kontrol edip yeniden deneyin.',
+        });
+        return;
+      }
+      setPreferenceFeedback(result.cloud
+        ? {
+            tone: 'success',
+            text: 'Günlük hedefin ve sınav ayarların Supabase’de kendi hesabına kaydedildi.',
+          }
+        : {
+            tone: 'warning',
+            text: 'Ayarların yalnızca bu cihaza kaydedildi. Supabase’de kendi hesabına kaydetmek için giriş yapmalısın.',
+          });
+      setGoalModalOpen(false);
+    } finally {
+      if (preferenceOperation.current === operation) {
+        preferencesSaving.current = false;
+        setPreferencesBusy(false);
+      }
+    }
+  };
 
   const todayNet = useMemo(
     () => calcKpssNet(todayStats.correct, todayStats.wrong),
@@ -370,7 +481,9 @@ export const HomeScreen: React.FC = () => {
 
         {/* Daily Goal & Countdown Card */}
         <Pressable
-          onPress={() => setGoalModalOpen(true)}
+          onPress={openGoalModal}
+          accessibilityRole="button"
+          accessibilityLabel="Günlük hedef ve sınav ayarlarını düzenle"
           style={({ pressed }) => [
             styles.goalCard,
             {
@@ -406,7 +519,7 @@ export const HomeScreen: React.FC = () => {
               </Text>
               <Text
                 style={[styles.countdownLabel, { color: colors.primary }]}
-                numberOfLines={1}
+                numberOfLines={2}
               >
                 {examLabel}
               </Text>
@@ -437,12 +550,34 @@ export const HomeScreen: React.FC = () => {
             </Text>
             <View style={styles.editGoalLink}>
               <Text style={[styles.editGoalText, { color: colors.primary }]}>
-                Hedefi Düzenle
+                Hedef & Sınav
               </Text>
               <Ionicons name="options-outline" size={14} color={colors.primary} />
             </View>
           </View>
         </Pressable>
+
+        {!goalModalOpen && preferenceFeedback && preferenceFeedback.tone !== 'error' && (
+          <View
+            style={[
+              styles.preferenceNotice,
+              {
+                backgroundColor: preferenceFeedback.tone === 'success' ? colors.successSoft : colors.warningSoft,
+                borderColor: colors.border,
+              },
+            ]}
+            testID="personal-preferences-notice"
+          >
+            <Ionicons
+              name={preferenceFeedback.tone === 'success' ? 'cloud-done-outline' : 'phone-portrait-outline'}
+              size={16}
+              color={preferenceFeedback.tone === 'success' ? colors.success : colors.warning}
+            />
+            <Text style={{ flex: 1, fontSize: 12, lineHeight: 17, color: colors.textSecondary }}>
+              {preferenceFeedback.text}
+            </Text>
+          </View>
+        )}
 
         {mixedError && <Text accessibilityRole="alert" style={{ color: colors.danger, marginBottom: 8 }}>{mixedError}</Text>}
         {/* 1-Tap Quick Actions */}
@@ -586,132 +721,385 @@ export const HomeScreen: React.FC = () => {
 
       </ScrollView>
 
-      {/* Goal & Exam Target Settings Modal */}
+      {/* Personal daily goal & exam preferences */}
       <Modal
         visible={goalModalOpen}
         transparent
         animationType="fade"
-        onRequestClose={() => setGoalModalOpen(false)}
+        onRequestClose={closeGoalModal}
       >
         <ModalFrame>
-        <View style={styles.modalBackdrop}>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setGoalModalOpen(false)}
-          />
-          <View
-            style={[
-              styles.modalCard,
-              { backgroundColor: colors.surface, borderColor: colors.border },
-            ]}
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            style={styles.modalBackdrop}
           >
-            <View style={styles.modalHeader}>
-              <Text style={[styles.modalTitle, { color: colors.text }]}>
-                Çalışma Hedefi & Sınav
-              </Text>
-              <Pressable onPress={() => setGoalModalOpen(false)} hitSlop={8}>
-                <Ionicons name="close" size={22} color={colors.textSecondary} />
-              </Pressable>
-            </View>
-
-            <Text style={[styles.modalSectionLabel, { color: colors.textSecondary }]}>
-              Günlük Soru Hedefi
-            </Text>
-            <View style={styles.goalChipsRow}>
-              {GOAL_OPTIONS.map(opt => {
-                const active = settings.dailyGoal === opt;
-                return (
-                  <Pressable
-                    key={opt}
-                    onPress={() => updateSettings({ dailyGoal: opt })}
-                    style={[
-                      styles.goalChip,
-                      {
-                        backgroundColor: active
-                          ? colors.primary
-                          : colors.surfaceSecondary,
-                        borderColor: active ? colors.primary : colors.border,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.goalChipText,
-                        { color: active ? '#FFFFFF' : colors.text },
-                      ]}
-                    >
-                      {opt}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            <Text
-              style={[
-                styles.modalSectionLabel,
-                { color: colors.textSecondary, marginTop: 18 },
-              ]}
-            >
-              Hedeflenen Sınav
-            </Text>
-            <View style={styles.examList}>
-              {EXAM_PRESETS.map(preset => {
-                const active = settings.examPresetId === preset.id;
-                return (
-                  <Pressable
-                    key={preset.id}
-                    onPress={() => updateSettings({ examPresetId: preset.id })}
-                    style={[
-                      styles.examOption,
-                      {
-                        backgroundColor: active
-                          ? colors.primarySoft
-                          : colors.surfaceSecondary,
-                        borderColor: active ? colors.primary : colors.border,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.examOptionLabel,
-                        { color: active ? colors.primary : colors.text },
-                      ]}
-                    >
-                      {preset.label}
-                    </Text>
-                    <Ionicons
-                      name={active ? 'radio-button-on' : 'radio-button-off'}
-                      size={18}
-                      color={active ? colors.primary : colors.textMuted}
-                    />
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            {isAdmin && (
-              <Pressable
-                onPress={() => {
-                  setGoalModalOpen(false);
-                  stackNav.navigate('AdminPanel');
-                }}
-                style={[styles.adminEntryBtn, { backgroundColor: colors.surfaceSecondary, borderColor: colors.border }]}
-              >
-                <Ionicons name="shield-checkmark-outline" size={16} color={colors.primary} />
-                <Text style={[styles.adminEntryText, { color: colors.text }]}>Yönetim Paneli</Text>
-                <Text style={[styles.adminEntryHint, { color: colors.textMuted }]}>Yönetici hesabı</Text>
-              </Pressable>
-            )}
-
             <Pressable
-              onPress={() => setGoalModalOpen(false)}
-              style={[styles.modalDoneBtn, { backgroundColor: colors.primary }]}
+              style={StyleSheet.absoluteFill}
+              onPress={closeGoalModal}
+              accessibilityLabel="Kapat"
+            />
+            <View
+              style={[
+                styles.modalCard,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+              testID="personal-preferences-modal"
             >
-              <Text style={styles.modalDoneText}>Tamam</Text>
-            </Pressable>
-          </View>
-        </View>
+              <View style={styles.modalHeader}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.modalTitle, { color: colors.text }]}>
+                    Hedefim & Sınavım
+                  </Text>
+                  <Text style={{ fontSize: 12, color: colors.textMuted, marginTop: 2 }}>
+                    Yalnızca kendi çalışma planına uygulanır
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={closeGoalModal}
+                  disabled={preferencesBusy}
+                  accessibilityRole="button"
+                  hitSlop={8}
+                  accessibilityLabel="Kapat"
+                >
+                  <Ionicons name="close" size={22} color={colors.textSecondary} />
+                </Pressable>
+              </View>
+
+              <ScrollView
+                style={styles.preferencesScroll}
+                contentContainerStyle={styles.preferencesContent}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+              >
+                <Text style={[styles.modalSectionLabel, { color: colors.textSecondary }]}>
+                  Günlük Soru Hedefi
+                </Text>
+                <View style={styles.goalChipsRow}>
+                  {GOAL_OPTIONS.map(opt => {
+                    const active = Number(goalDraft) === opt;
+                    return (
+                      <Pressable
+                        key={opt}
+                        disabled={preferencesBusy}
+                        onPress={() => {
+                          setGoalDraft(String(opt));
+                          setPreferenceFeedback(null);
+                        }}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
+                        style={[
+                          styles.goalChip,
+                          {
+                            backgroundColor: active ? colors.primary : colors.surfaceSecondary,
+                            borderColor: active ? colors.primary : colors.border,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.goalChipText,
+                            { color: active ? '#FFFFFF' : colors.text },
+                          ]}
+                        >
+                          {opt}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <Text style={[styles.preferenceLabel, { color: colors.textSecondary }]}>
+                  Özel günlük hedef
+                </Text>
+                <View style={styles.goalInputRow}>
+                  <TextInput
+                    value={goalDraft}
+                    onChangeText={value => {
+                      setGoalDraft(value);
+                      setPreferenceFeedback(null);
+                    }}
+                    editable={!preferencesBusy}
+                    keyboardType="numeric"
+                    maxLength={String(MAX_DAILY_GOAL).length}
+                    placeholder="60"
+                    placeholderTextColor={colors.textMuted}
+                    accessibilityLabel="Özel günlük soru hedefi"
+                    testID="daily-goal-input"
+                    style={[
+                      styles.preferenceInput,
+                      styles.goalInput,
+                      {
+                        color: colors.text,
+                        backgroundColor: colors.surfaceSecondary,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                  />
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: colors.textSecondary }}>
+                    soru / gün
+                  </Text>
+                </View>
+                <Text style={[styles.preferenceHint, { color: colors.textMuted }]}>
+                  {MIN_DAILY_GOAL}–{MAX_DAILY_GOAL} arasında istediğin tam sayıyı yazabilirsin.
+                </Text>
+
+                <Text
+                  style={[
+                    styles.modalSectionLabel,
+                    { color: colors.textSecondary, marginTop: 18 },
+                  ]}
+                >
+                  Hedeflenen Sınav
+                </Text>
+                <View style={[styles.examModeRow, { backgroundColor: colors.surfaceSecondary }]}>
+                  {([
+                    { id: 'preset', label: 'Hazır sınav', icon: 'list-outline' },
+                    { id: 'custom', label: 'Kendi sınavım', icon: 'create-outline' },
+                  ] as const).map(option => {
+                    const active = examModeDraft === option.id;
+                    return (
+                      <Pressable
+                        key={option.id}
+                        disabled={preferencesBusy}
+                        onPress={() => selectExamMode(option.id)}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
+                        testID={`exam-mode-${option.id}`}
+                        style={[
+                          styles.examModeOption,
+                          active && { backgroundColor: colors.surface, borderColor: colors.border },
+                        ]}
+                      >
+                        <Ionicons
+                          name={option.icon}
+                          size={15}
+                          color={active ? colors.primary : colors.textMuted}
+                        />
+                        <Text
+                          style={{
+                            fontSize: 12.5,
+                            fontWeight: '800',
+                            color: active ? colors.primary : colors.textSecondary,
+                          }}
+                        >
+                          {option.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                {examModeDraft === 'preset' ? (
+                  <>
+                    <View style={styles.examList}>
+                      {EXAM_PRESETS.map(preset => {
+                        const active = presetDraft === preset.id;
+                        return (
+                          <Pressable
+                            key={preset.id}
+                            disabled={preferencesBusy}
+                            onPress={() => selectExamPreset(preset)}
+                            accessibilityRole="radio"
+                            accessibilityState={{ selected: active }}
+                            style={[
+                              styles.examOption,
+                              {
+                                backgroundColor: active ? colors.primarySoft : colors.surfaceSecondary,
+                                borderColor: active ? colors.primary : colors.border,
+                              },
+                            ]}
+                          >
+                            <View style={{ flex: 1, paddingRight: 8 }}>
+                              <Text
+                                style={[
+                                  styles.examOptionLabel,
+                                  { color: active ? colors.primary : colors.text },
+                                ]}
+                              >
+                                {preset.label}
+                              </Text>
+                              <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 2 }}>
+                                {preset.dateIso}
+                              </Text>
+                            </View>
+                            <Ionicons
+                              name={active ? 'radio-button-on' : 'radio-button-off'}
+                              size={18}
+                              color={active ? colors.primary : colors.textMuted}
+                            />
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                    <Text style={[styles.preferenceHint, { color: colors.textMuted }]}>
+                      {examCalendar?.examDateOverride
+                        ? `Yönetici genel tarihi (${examCalendar.examDateOverride}) geri sayımda kullanılır. Kendi tarihini kullanmak için “Kendi sınavım”ı seç.`
+                        : 'Seçtiğin hazır sınavın adı ve tarihi kullanılır.'}
+                    </Text>
+                  </>
+                ) : (
+                  <View>
+                    <Text style={[styles.preferenceLabel, { color: colors.textSecondary }]}>
+                      Sınav adı
+                    </Text>
+                    <TextInput
+                      value={examNameDraft}
+                      onChangeText={value => {
+                        setExamNameDraft(value);
+                        setPreferenceFeedback(null);
+                      }}
+                      editable={!preferencesBusy}
+                      maxLength={MAX_EXAM_NAME_LENGTH}
+                      placeholder="Örn. 2027 KPSS Lisans"
+                      placeholderTextColor={colors.textMuted}
+                      accessibilityLabel="Kendi sınav adın"
+                      testID="custom-exam-name-input"
+                      style={[
+                        styles.preferenceInput,
+                        {
+                          color: colors.text,
+                          backgroundColor: colors.surfaceSecondary,
+                          borderColor: colors.border,
+                        },
+                      ]}
+                    />
+                    <Text style={[styles.preferenceLabel, { color: colors.textSecondary }]}>
+                      Sınav tarihi
+                    </Text>
+                    <TextInput
+                      value={examDateDraft}
+                      onChangeText={value => {
+                        setExamDateDraft(value);
+                        setPreferenceFeedback(null);
+                      }}
+                      editable={!preferencesBusy}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      maxLength={10}
+                      placeholder="2027-07-18"
+                      placeholderTextColor={colors.textMuted}
+                      accessibilityLabel="Kendi sınav tarihin"
+                      testID="custom-exam-date-input"
+                      style={[
+                        styles.preferenceInput,
+                        {
+                          color: colors.text,
+                          backgroundColor: colors.surfaceSecondary,
+                          borderColor: colors.border,
+                        },
+                      ]}
+                    />
+                    <Text style={[styles.preferenceHint, { color: colors.textMuted }]}>
+                      Tarihi yyyy-aa-gg biçiminde yaz. Bu ad ve tarih yalnızca senin geri sayımında kullanılır.
+                    </Text>
+                  </View>
+                )}
+
+                {isAdmin && (
+                  <Pressable
+                    onPress={() => {
+                      if (preferencesSaving.current) return;
+                      setGoalModalOpen(false);
+                      stackNav.navigate('AdminPanel');
+                    }}
+                    style={[styles.adminEntryBtn, { backgroundColor: colors.surfaceSecondary, borderColor: colors.border }]}
+                  >
+                    <Ionicons name="shield-checkmark-outline" size={16} color={colors.primary} />
+                    <Text style={[styles.adminEntryText, { color: colors.text }]}>Yönetim Paneli</Text>
+                    <Text style={[styles.adminEntryHint, { color: colors.textMuted }]}>Yönetici hesabı</Text>
+                  </Pressable>
+                )}
+
+                <View
+                  style={[
+                    styles.preferenceSyncBox,
+                    { backgroundColor: canSyncPreferences ? colors.primarySoft : colors.warningSoft },
+                  ]}
+                >
+                  <Ionicons
+                    name={canSyncPreferences ? 'cloud-outline' : 'phone-portrait-outline'}
+                    size={17}
+                    color={canSyncPreferences ? colors.primary : colors.warning}
+                  />
+                  <Text style={{ flex: 1, fontSize: 11.5, lineHeight: 17, color: colors.textSecondary }}>
+                    {canSyncPreferences
+                      ? 'Bu üç ayar yalnızca senin Supabase kullanıcı kimliğine kaydedilir ve hesabını açtığın diğer cihazlara gelir.'
+                      : 'Giriş yapmadan ayarlar yalnızca bu cihazda saklanır; başka kullanıcıların veya cihazların ayarını değiştirmez.'}
+                  </Text>
+                </View>
+                {!canSyncPreferences && (
+                  <Pressable
+                    disabled={preferencesBusy}
+                    onPress={() => {
+                      setGoalModalOpen(false);
+                      stackNav.navigate('Auth', { mode: 'giris' });
+                    }}
+                    style={{ alignSelf: 'flex-start', paddingVertical: 4, marginBottom: 8 }}
+                  >
+                    <Text style={{ fontSize: 12.5, fontWeight: '800', color: colors.primary }}>
+                      Supabase’e kaydetmek için Üye ol / Giriş yap
+                    </Text>
+                  </Pressable>
+                )}
+
+                {preferenceFeedback && (
+                  <View
+                    accessibilityRole={preferenceFeedback.tone === 'error' ? 'alert' : undefined}
+                    style={[
+                      styles.preferenceNotice,
+                      {
+                        backgroundColor: preferenceFeedback.tone === 'error'
+                          ? colors.dangerSoft
+                          : preferenceFeedback.tone === 'success'
+                            ? colors.successSoft
+                            : colors.warningSoft,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        flex: 1,
+                        fontSize: 12,
+                        lineHeight: 17,
+                        color: preferenceFeedback.tone === 'error' ? colors.danger : colors.textSecondary,
+                      }}
+                    >
+                      {preferenceFeedback.text}
+                    </Text>
+                  </View>
+                )}
+
+                <Pressable
+                  onPress={() => void savePreferences()}
+                  disabled={preferencesBusy}
+                  accessibilityRole="button"
+                  testID="save-personal-preferences"
+                  style={({ pressed }) => [
+                    styles.modalDoneBtn,
+                    {
+                      backgroundColor: colors.primary,
+                      opacity: preferencesBusy ? 0.65 : pressed ? 0.88 : 1,
+                    },
+                  ]}
+                >
+                  {preferencesBusy ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Ionicons
+                      name={canSyncPreferences ? 'cloud-upload-outline' : 'save-outline'}
+                      size={17}
+                      color="#FFFFFF"
+                    />
+                  )}
+                  <Text style={styles.modalDoneText}>
+                    {preferencesBusy
+                      ? canSyncPreferences ? 'Supabase’e kaydediliyor…' : 'Kaydediliyor…'
+                      : canSyncPreferences ? 'Kendi ayarlarımı kaydet' : 'Bu cihaza kaydet'}
+                  </Text>
+                </Pressable>
+              </ScrollView>
+            </View>
+          </KeyboardAvoidingView>
         </ModalFrame>
       </Modal>
     </SafeAreaView>
@@ -989,9 +1377,29 @@ const styles = StyleSheet.create({
   modalCard: {
     width: '100%',
     maxWidth: 380,
+    maxHeight: '88%',
+    overflow: 'hidden',
     borderRadius: 22,
     borderWidth: 1,
     padding: 20,
+  },
+  preferencesScroll: {
+    width: '100%',
+    flexGrow: 0,
+    flexShrink: 1,
+    minHeight: 0,
+  },
+  preferencesContent: {
+    paddingBottom: 2,
+  },
+  preferenceNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 10,
   },
   adminEntryBtn: {
     flexDirection: 'row',
@@ -1031,21 +1439,81 @@ const styles = StyleSheet.create({
   },
   goalChipsRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
+    marginBottom: 12,
   },
   goalChip: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: 48,
     paddingVertical: 10,
     borderRadius: 12,
     borderWidth: 1,
     alignItems: 'center',
   },
+  preferenceLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    marginBottom: 6,
+  },
+  preferenceHint: {
+    fontSize: 11.5,
+    lineHeight: 17,
+    marginTop: 6,
+    marginBottom: 4,
+  },
+  goalInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  goalInput: {
+    width: 110,
+    textAlign: 'center',
+  },
+  preferenceInput: {
+    minHeight: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    fontWeight: '600',
+  },
   goalChipText: {
     fontSize: 14,
     fontWeight: '700',
   },
+  examModeRow: {
+    flexDirection: 'row',
+    gap: 4,
+    padding: 4,
+    borderRadius: 13,
+    marginBottom: 10,
+  },
+  examModeOption: {
+    flex: 1,
+    minHeight: 38,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
   examList: {
     gap: 8,
+  },
+  preferenceSyncBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    padding: 11,
+    borderRadius: 12,
+    marginTop: 14,
+    marginBottom: 6,
   },
   examOption: {
     flexDirection: 'row',
@@ -1061,14 +1529,20 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   modalDoneBtn: {
-    marginTop: 18,
+    marginTop: 10,
     paddingVertical: 13,
+    paddingHorizontal: 12,
     borderRadius: 14,
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
   },
   modalDoneText: {
     color: '#FFFFFF',
-    fontSize: 15,
+    fontSize: 14.5,
     fontWeight: '700',
+    flexShrink: 1,
+    textAlign: 'center',
   },
 });
