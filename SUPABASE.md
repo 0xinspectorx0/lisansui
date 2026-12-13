@@ -227,6 +227,7 @@ züccaciyesi zaten düz metin olarak basılıyor, kopyala → `yedek.json` olara
 npm run verify                     # hepsi bir arada (aşağıdaki kapıların tamamı)
 npm run test:db                    # Supabase sözleşmesi (GoTrue + RPC + RLS metni)
 npm run test:bulk && npm run test:copy && npm run test:ui
+npm run test:personal              # kişisel ayar doğrulama, ekran akışı, hesap yarışı ve RLS
 npm run migrate:content:selftest   # göç script'i sahte sunucuyla
 npm run sync:sql -- --check        # paneldeki SQL kopyası bayatlamış mı?
 ```
@@ -268,6 +269,17 @@ cihazda eşzamanlı değiştirilmesi çakışabilir; çevrimdışı yazılar iç
 otomatik yeniden gönderme kuyruğu henüz yoktur. Realtime devre dışıysa açık
 cihazlar, uygulama tekrar öne geldiğinde yeniden okur.
 
+Ana ekrandaki **Hedef & Sınav** formu her Auth kullanıcısının günlük soru hedefini
+(`dailyGoal`), hazır/özel sınav seçimini (`examMode`, `examPresetId`) ve kendi sınav
+adı/tarihini (`customExamName`, `customExamDate`) aynı kullanıcıya ait
+`user_data (userId = auth.uid(), kind = 'settings')` JSONB satırına kaydeder. Yeni bir
+SQL migration'ı gerekmez; mevcut `user_data_self` RLS politikası satırları kullanıcılar
+arasında ayırır. Form, bulut yazısı doğrulanmadan başarı bildirmez ve hesap değişiminde
+önceki hesabın geciken yanıtını yok sayar. Özel sınav etkinse geri sayımda kişisel ad ve
+tarih; değilse önce yöneticinin genel tarihi, yoksa seçilen hazır sınav tarihi kullanılır.
+Misafir ve Auth UID'si olmayan eski oturumlar yalnızca kendi cihaz önbelleğine yazar ve
+arayüzde bunu açıkça görür.
+
 ## Test istatistikleri
 
 Mevcut projede `supabase/migrations/0012_member_test_stats.sql` dosyasını önceki
@@ -302,3 +314,23 @@ Bu, güncel uygulamanın ekranlarını engelleyen bir bakım kapısıdır; eski 
 sürümlerini veya Supabase API'sine doğrudan yapılan istekleri tek başına
 engellemez. Çevrimdışı cihazlar sunucudaki değişiklikleri bağlantı sağlanana
 kadar öğrenemez.
+
+### Genel sınav tarihi
+
+`0016_global_exam_date.sql` migration'ını önceki migration'lardan sonra ve
+uygulama güncellemesiyle birlikte Supabase SQL Editor'de çalıştırın. Bu migration
+tek satırlı `app_settings` tablosunu kurar: misafirler ve üyeler tarihi
+okuyabilir, yalnızca sunucuda doğrulanan yöneticiler `exam_date_override` alanını
+güncelleyebilir. Tablo Supabase Realtime yayınına da eklenir.
+
+Yönetici **Admin → Ayarlar → Sınav tarihi (tüm cihazlar)** bölümünde `yyyy-aa-gg`
+biçimindeki tarihi girip **Sınav tarihini kaydet** düğmesine basar. Başarılı
+sunucu yanıtından sonra açık cihazlar değişikliği Realtime ile, Realtime
+kullanılamıyorsa en geç beş saniyelik çevrimiçi yoklama ile alır; uygulama öne
+geldiğinde ve bağlantı yeniden kurulduğunda da yeniden okunur. Alan boş
+kaydedilirse ortak tarih kalkar ve her kullanıcı kendi sınav seçimine döner.
+Geçersiz tarihler veya reddedilen yazmalar kaydedilmiş gibi gösterilmez.
+
+Önceki sürümlerde yalnızca cihazın `AsyncStorage` alanına yazılan tarih diğer
+cihazlara gönderilmiyordu. Eski yerel tarih buluta otomatik kopyalanmaz;
+migration'dan sonra istenen tarihi yeni bölümde bir kez kaydedin.

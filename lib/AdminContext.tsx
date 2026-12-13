@@ -77,7 +77,6 @@ interface AdminContextValue {
   featureOn: (feature: FeatureKey) => boolean;
   maintenanceActive: boolean;
   announcement: AdminSettings['announcement'];
-  examDateOverride: string | null;
   courseOrder: CourseId[];
   hiddenCourses: CourseId[];
   courseTitle: (courseId: CourseId, fallback: string) => string;
@@ -1190,7 +1189,6 @@ export const AdminProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       featureOn,
       maintenanceActive: state.settings.maintenance.enabled,
       announcement: state.settings.announcement,
-      examDateOverride: state.settings.examDateOverride,
       courseOrder: state.content.courseOrder,
       hiddenCourses: state.content.hiddenCourses,
       courseTitle,

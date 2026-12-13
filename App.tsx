@@ -25,6 +25,7 @@ import { StackTabBar, type StackTabTarget } from './components/StackTabBar';
 import { APP_FRAME_BREAKPOINT, APP_FRAME_MAX_WIDTH } from './components/ModalFrame';
 import { AdminAccessProvider, useAdminAccess } from './lib/AdminAccessContext';
 import { MaintenanceProvider, useMaintenance } from './lib/MaintenanceContext';
+import { ExamDateProvider } from './lib/ExamDateContext';
 import { AdminGate } from './components/admin/AdminGate';
 import { hasPendingAuthRedirect } from './lib/authClient';
 import { MainTabParamList, RootStackParamList } from './lib/types';
@@ -456,7 +457,9 @@ export default function App() {
             <MembershipProvider>
               <AdminAccessProvider>
                 <MaintenanceProvider>
-                  <RootNavigator />
+                  <ExamDateProvider>
+                    <RootNavigator />
+                  </ExamDateProvider>
                 </MaintenanceProvider>
               </AdminAccessProvider>
             </MembershipProvider>

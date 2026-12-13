@@ -93,8 +93,6 @@ export interface AdminSettings {
   };
   defaultTheme: 'system' | 'light' | 'dark';
   dailyGoalDefault: number;
-  /** Overrides the exam countdown date for every user (yyyy-mm-dd) or null. */
-  examDateOverride: string | null;
   registrationOpen: boolean;
   vipTrialDays: number;
   /** Features that require VIP when the matching gate is switched on. */
@@ -179,7 +177,6 @@ export const DEFAULT_SETTINGS: AdminSettings = {
   },
   defaultTheme: 'system',
   dailyGoalDefault: 60,
-  examDateOverride: null,
   registrationOpen: true,
   vipTrialDays: 7,
   vipGates: { karmaExam: false, tips: false, review: false, focus: false },
